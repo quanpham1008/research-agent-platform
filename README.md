@@ -36,6 +36,6 @@ pytest tests/ -q
 - `app/` — FastAPI app and routes
 - `research_agents/` — OpenAI Agents SDK steps (planner, report, feasibility, verifier, etc.; name avoids clashing with the `agents` SDK package)
 - `core/` — Scoring, clustering, embeddings (domain logic, not tied to the SDK)
-- `data/` — MongoDB models and repositories
+- `persistence/` — MongoDB models and repositories (named to avoid clashing with `.gitignore` rule `data/`)
 - `pipelines/` — `execute_research_run` orchestration
 - `services/` — Reddit, HN, GitHub, web search clients

@@ -10,7 +10,7 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from app.config.settings import Settings
-from data.repositories import ResearchRepository
+from persistence.repositories import ResearchRepository
 
 logger = logging.getLogger(__name__)
 

@@ -11,7 +11,7 @@ import httpx
 from app.config.settings import Settings
 from core.cache import TTLCache
 from core.normalization import content_hash
-from data.models.documents import RawSourceDoc
+from persistence.models.documents import RawSourceDoc
 
 logger = logging.getLogger(__name__)
 

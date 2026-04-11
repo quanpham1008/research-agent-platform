@@ -9,9 +9,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.config.settings import Settings, get_settings
-from data.models.documents import ResearchRunDoc, RunStatus
-from data.mongo import get_db
-from data.repositories import ResearchRepository
+from persistence.models.documents import ResearchRunDoc, RunStatus
+from persistence.mongo import get_db
+from persistence.repositories import ResearchRepository
 from pipelines.research_pipeline import execute_research_run
 
 logger = logging.getLogger(__name__)

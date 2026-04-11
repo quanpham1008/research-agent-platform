@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from app.config.settings import Settings
-from data.models.documents import CompetitorDoc, OpportunityDoc
+from persistence.models.documents import CompetitorDoc, OpportunityDoc
 from pipelines.llm_utils import RunBudget, chat_json
 from services.github_client import search_github_repos
 from services.web_search_client import web_search

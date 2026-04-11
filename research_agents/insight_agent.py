@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from app.config.settings import Settings
-from data.models.documents import InsightDoc
+from persistence.models.documents import InsightDoc
 from pipelines.llm_utils import RunBudget, chat_json
 
 

@@ -18,7 +18,7 @@ from core.embeddings import embed_texts
 from core.normalization import normalize_text
 from core.scoring_engine import score_opportunity_for_insight
 from core.cache import TTLCache
-from data.models.documents import (
+from persistence.models.documents import (
     InsightDoc,
     OpportunityDoc,
     PainPointDoc,
@@ -27,8 +27,8 @@ from data.models.documents import (
     ResearchRunDoc,
     RunStatus,
 )
-from data.mongo import ensure_indexes, get_db
-from data.repositories import ResearchRepository
+from persistence.mongo import ensure_indexes, get_db
+from persistence.repositories import ResearchRepository
 from pipelines.llm_utils import RunBudget
 from services.github_client import search_github_repos
 from services.github_issues import search_github_issues

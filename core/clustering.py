@@ -8,7 +8,7 @@ from typing import Sequence
 import numpy as np
 from sklearn.cluster import KMeans
 
-from data.models.documents import InsightDoc, PainPointDoc
+from persistence.models.documents import InsightDoc, PainPointDoc
 
 
 def _optimal_k(n: int, max_k: int = 8) -> int:

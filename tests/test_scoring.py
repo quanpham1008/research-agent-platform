@@ -1,6 +1,6 @@
 from app.config.settings import Settings
 from core.scoring_engine import false_demand_heuristic, score_opportunity_for_insight
-from data.models.documents import InsightDoc
+from persistence.models.documents import InsightDoc
 
 
 def test_false_demand_short_text():

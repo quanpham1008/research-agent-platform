@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 
 from app.config.settings import Settings, scoring_weights_from_settings
-from data.models.documents import InsightDoc, OpportunityDoc, OpportunityScores
+from persistence.models.documents import InsightDoc, OpportunityDoc, OpportunityScores
 
 
 HYPE_PATTERNS = re.compile(

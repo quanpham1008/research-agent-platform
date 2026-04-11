@@ -2,7 +2,7 @@ from app.config.settings import Settings
 from core.clustering import cluster_pains_to_insights
 from core.embeddings import deterministic_embedding
 from core.scoring_engine import score_opportunity_for_insight
-from data.models.documents import PainPointDoc
+from persistence.models.documents import PainPointDoc
 
 
 def test_cluster_and_score_offline_chain():

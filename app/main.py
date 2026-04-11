@@ -9,7 +9,7 @@ from fastapi import FastAPI
 
 from app.api.routes import router
 from app.config.settings import get_settings
-from data.mongo import close_client, ensure_indexes, get_db
+from persistence.mongo import close_client, ensure_indexes, get_db
 
 logging.basicConfig(
     level=logging.INFO,
