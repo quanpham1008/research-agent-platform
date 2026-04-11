@@ -1,0 +1,39 @@
+"""FastAPI entrypoint."""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.api.routes import router
+from app.config.settings import get_settings
+from data.mongo import close_client, ensure_indexes, get_db
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    try:
+        await ensure_indexes(get_db(settings))
+        logger.info("MongoDB indexes ensured")
+    except Exception as e:
+        logger.warning("Could not ensure indexes (is MongoDB up?): %s", e)
+    yield
+    await close_client()
+
+
+app = FastAPI(title="Research Agent Platform", lifespan=lifespan)
+app.include_router(router)
+
+
+@app.get("/health")
+async def health() -> dict:
+    return {"status": "ok"}
