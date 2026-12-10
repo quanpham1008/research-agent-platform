@@ -1,0 +1,14 @@
+{
+  "nextPageToken": "CAUQAA",
+  "items": [
+    {
+      "id": {"videoId": "vid_001"},
+      "snippet": {
+        "title": "Top 5 app quản lý chi tiêu 2026",
+        "description": "Review các app ghi chép chi tiêu phổ biến",
+        "channelTitle": "TechVN",
+        "publishedAt": "2026-12-08T10:00:00Z"
+      }
+    }
+  ]
+}
