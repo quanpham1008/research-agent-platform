@@ -44,6 +44,29 @@ async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
     await db.pain_points.create_index("run_id")
     await db.opportunities.create_index([("run_id", 1), ("scores.total", -1)])
 
+    await ensure_corpus_indexes(db)
+
+
+async def ensure_corpus_indexes(db: AsyncIOMotorDatabase) -> None:
+    """Create indexes for the collection framework collections idempotently."""
+    await db.watches.create_index("slug", unique=True)
+    await db.watches.create_index("active")
+
+    await db.items.create_index(
+        [("platform", 1), ("platform_item_id", 1)], unique=True
+    )
+    await db.items.create_index("watch_ids")
+    await db.items.create_index("content_hash")
+    await db.items.create_index([("platform", 1), ("kind", 1), ("published_at", -1)])
+
+    await db.cursors.create_index(
+        [("watch_id", 1), ("connector", 1), ("query_key", 1)], unique=True
+    )
+    await db.quota_usage.create_index(
+        [("connector", 1), ("period", 1)], unique=True
+    )
+    await db.job_runs.create_index([("started_at", -1)])
+
 
 async def close_client() -> None:
     global _client
