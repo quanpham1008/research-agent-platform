@@ -56,6 +56,39 @@ class ConnectorRegistry:
         ]
 
 
-def build_default_registry(settings: Settings) -> ConnectorRegistry:
+def build_default_registry(
+    settings: Settings,
+    *,
+    quota_ledger: object | None = None,
+) -> ConnectorRegistry:
     """Build registry populated with all Wave-1 connectors that pass key & risk checks."""
-    return ConnectorRegistry(settings)
+    from connectors.app_store import AppStoreConnector
+    from connectors.github import GitHubIssuesConnector
+    from connectors.google_play import GooglePlayConnector
+    from connectors.hackernews import HackerNewsConnector
+    from connectors.rss import RssConnector
+    from connectors.v2ex import V2exConnector
+    from connectors.web import WebConnector
+    from connectors.web_providers import WebProviderClient
+    from connectors.youtube import YouTubeConnector
+
+    reg = ConnectorRegistry(settings)
+    providers = WebProviderClient(settings)
+    web_conn = WebConnector(settings, providers=providers)
+
+    async def _charge_web_quota(units: int) -> None:
+        if quota_ledger is not None:
+            await quota_ledger.record("web", web_conn.quota, units=units, calls=1)  # type: ignore[attr-defined]
+
+    for conn in (
+        AppStoreConnector(settings),
+        GooglePlayConnector(settings),
+        YouTubeConnector(settings),
+        web_conn,
+        V2exConnector(settings, providers=providers, on_web_quota=_charge_web_quota),
+        HackerNewsConnector(settings),
+        GitHubIssuesConnector(settings),
+        RssConnector(settings),
+    ):
+        reg.register(conn)
+    return reg

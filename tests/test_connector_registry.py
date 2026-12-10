@@ -75,16 +75,37 @@ def test_detect_block_page_edge_cases():
 
 
 def test_registry_get_all_and_build_default_registry():
-    settings = Settings(_env_file=None, MAX_TOS_RISK="low")
-    reg = build_default_registry(settings)
-    assert isinstance(reg, ConnectorRegistry)
-    assert reg.all() == []
+    settings_low = Settings(_env_file=None, MAX_TOS_RISK="low")
+    reg_low = build_default_registry(settings_low)
+    assert isinstance(reg_low, ConnectorRegistry)
+    # Without API keys and with MAX_TOS_RISK=low: app_store, hackernews, github, rss pass
+    assert sorted(reg_low.list_names()) == ["app_store", "github", "hackernews", "rss"]
 
+    settings_all = Settings(
+        _env_file=None,
+        MAX_TOS_RISK="medium",
+        YOUTUBE_API_KEY="yt-key",
+        TAVILY_API_KEY="tv-key",
+    )
+    reg_all = build_default_registry(settings_all)
+    assert sorted(reg_all.list_names()) == [
+        "app_store",
+        "github",
+        "google_play",
+        "hackernews",
+        "rss",
+        "v2ex",
+        "web",
+        "youtube",
+    ]
+    assert len(reg_all.all()) == 8
+
+    manual = ConnectorRegistry(settings_low)
     conn = _DummyConnector("app_store", ["us"], "low", False, True)
-    assert reg.register(conn) is True
-    assert reg.get("app_store") is conn
-    assert reg.get("missing") is None
-    assert reg.all() == [conn]
+    assert manual.register(conn) is True
+    assert manual.get("app_store") is conn
+    assert manual.get("missing") is None
+    assert manual.all() == [conn]
 
 
 def test_connector_default_is_configured_uses_requires_key():
