@@ -7,6 +7,7 @@ import asyncio
 import logging
 import sys
 
+from analysis.pipeline import run_discovery_analysis
 from app.config.settings import get_settings
 from collection.collect import run_collect
 from persistence.corpus_repository import CorpusRepository
@@ -27,7 +28,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_collect = sub.add_parser("collect", help="Run collection across active watches")
     p_collect.add_argument("--watch", default=None, help="Optional single watch slug")
 
-    sub.add_parser("analyze", help="Part 1 no-op stub (implemented in Part 2)")
+    p_analyze = sub.add_parser(
+        "analyze", help="Analyze collected items, verify Google Trends, and generate discovery report"
+    )
+    p_analyze.add_argument("--watch", default=None, help="Optional single watch slug (default: all active)")
+    p_analyze.add_argument("--output", default=None, help="Optional Markdown output path")
+    p_analyze.add_argument("--no-trends", action="store_true", help="Skip external Google Trends calls")
     return parser
 
 
@@ -60,7 +66,33 @@ async def _dispatch(args: argparse.Namespace) -> int:
             )
             return 0 if job.status in ("done", "partial") else 1
         if args.command == "analyze":
-            await run_analyze_stub()
+            db = get_db(settings)
+            await ensure_indexes(db)
+            repo = CorpusRepository(db)
+            if args.watch:
+                slugs = [args.watch]
+            else:
+                slugs = [w.slug for w in await repo.list_watches(active_only=True)]
+            if not slugs:
+                logger.warning("No active watches found for analyze")
+                return 0
+            for slug in slugs:
+                out_path = args.output or f"reports/discovery-{slug}.md"
+                res = await run_discovery_analysis(
+                    settings,
+                    db,
+                    watch_slug=slug,
+                    run_trends=not args.no_trends,
+                    output_path=out_path,
+                )
+                logger.info(
+                    "Analyze finished for %s: items=%d pains=%d opps=%d report=%s",
+                    slug,
+                    res.total_items,
+                    res.pain_signal_count,
+                    len(res.opportunities),
+                    res.output_path,
+                )
             return 0
         return 2
     finally:

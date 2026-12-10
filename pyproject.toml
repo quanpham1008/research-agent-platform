@@ -51,5 +51,6 @@ include = [
     "services*",
     "connectors*",
     "collection*",
+    "analysis*",
     "jobs*",
 ]

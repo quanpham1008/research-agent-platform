@@ -121,3 +121,27 @@ async def patch_watch(
     if not updated:
         raise HTTPException(status_code=404, detail="Watch not found")
     return updated.model_dump(by_alias=True, mode="json")
+
+
+@router.get("/{slug}/report")
+async def get_watch_report(
+    slug: str,
+    repo: Annotated[CorpusRepository, Depends(get_corpus_repo)],
+) -> dict:
+    watch = await repo.get_watch_by_slug(slug)
+    if not watch:
+        raise HTTPException(status_code=404, detail="Watch not found")
+    doc = await repo.db.discovery_reports.find_one(
+        {"watch_slug": slug}, sort=[("generated_at", -1)]
+    )
+    if not doc:
+        raise HTTPException(status_code=404, detail="Discovery report not generated yet")
+    return {
+        "watch_slug": slug,
+        "generated_at": doc.get("generated_at").isoformat() if doc.get("generated_at") else None,
+        "extraction_mode": doc.get("extraction_mode"),
+        "total_items": doc.get("total_items", 0),
+        "pain_signal_count": doc.get("pain_signal_count", 0),
+        "opportunity_count": doc.get("opportunity_count", 0),
+        "markdown": doc.get("markdown", ""),
+    }
