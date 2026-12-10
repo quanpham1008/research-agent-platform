@@ -12,3 +12,6 @@ scikit-learn>=1.5.0
 python-dotenv>=1.0.0
 pytest>=8.0.0
 pytest-asyncio>=0.24.0
+google-play-scraper>=1.2.7
+feedparser>=6.0.11
+apscheduler>=3.10.4,<4.0.0

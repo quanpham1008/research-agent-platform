@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -64,6 +65,42 @@ class Settings(BaseSettings):
 
     # Simple in-process cache TTL for HTTP responses (seconds)
     http_cache_ttl_seconds: int = Field(default=3600, alias="HTTP_CACHE_TTL_SECONDS")
+
+    # Collection framework (Part 1)
+    author_hash_salt: str | None = Field(default=None, alias="AUTHOR_HASH_SALT")
+    max_tos_risk: Literal["low", "medium", "high"] = Field(
+        default="medium", alias="MAX_TOS_RISK"
+    )
+    max_items_per_connector_run: int = Field(
+        default=500, alias="MAX_ITEMS_PER_CONNECTOR_RUN"
+    )
+    web_max_pages_per_watch: int = Field(
+        default=10, alias="WEB_MAX_PAGES_PER_WATCH"
+    )
+    collect_cron: str = Field(default="0 7 * * *", alias="COLLECT_CRON")
+    analyze_cron: str = Field(default="0 6 * * 0", alias="ANALYZE_CRON")
+
+    # Source connector keys & config
+    youtube_api_key: str | None = Field(default=None, alias="YOUTUBE_API_KEY")
+    v2ex_token: str | None = Field(default=None, alias="V2EX_TOKEN")
+    rss_feeds: str = Field(default="", alias="RSS_FEEDS")
+    app_store_countries: str = Field(default="us,vn", alias="APP_STORE_COUNTRIES")
+
+    web_search_providers: str = Field(
+        default="tavily,firecrawl,serper,serpapi", alias="WEB_SEARCH_PROVIDERS"
+    )
+    tavily_api_key: str | None = Field(default=None, alias="TAVILY_API_KEY")
+    firecrawl_api_key: str | None = Field(default=None, alias="FIRECRAWL_API_KEY")
+    serper_api_key: str | None = Field(default=None, alias="SERPER_API_KEY")
+    serpapi_api_key: str | None = Field(default=None, alias="SERPAPI_API_KEY")
+    jina_api_key: str | None = Field(default=None, alias="JINA_API_KEY")
+    brave_api_key: str | None = Field(default=None, alias="BRAVE_API_KEY")
+
+    def web_search_provider_list(self) -> list[str]:
+        return [p.strip().lower() for p in self.web_search_providers.split(",") if p.strip()]
+
+    def rss_feed_list(self) -> list[str]:
+        return [u.strip() for u in self.rss_feeds.split(",") if u.strip()]
 
     @property
     def llm_enabled(self) -> bool:

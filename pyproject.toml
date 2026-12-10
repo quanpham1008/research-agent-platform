@@ -16,6 +16,9 @@ dependencies = [
     "numpy>=2.0.0",
     "scikit-learn>=1.5.0",
     "python-dotenv>=1.0.0",
+    "google-play-scraper>=1.2.7",
+    "feedparser>=6.0.11",
+    "apscheduler>=3.10.4,<4.0.0",
 ]
 
 [project.optional-dependencies]
@@ -28,6 +31,10 @@ dev = [
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+markers = [
+    "live: live network smoke tests (skipped by default)",
+]
+addopts = "-m 'not live'"
 
 [build-system]
 requires = ["setuptools>=61"]
@@ -35,4 +42,14 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["app*", "research_agents*", "core*", "persistence*", "pipelines*", "services*"]
+include = [
+    "app*",
+    "research_agents*",
+    "core*",
+    "persistence*",
+    "pipelines*",
+    "services*",
+    "connectors*",
+    "collection*",
+    "jobs*",
+]
