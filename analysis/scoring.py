@@ -238,9 +238,9 @@ def score_cluster(
 
     trend_norm = _trend_norm_from_checks(trends)
 
-    # Solo-builder feasibility proxy (penalize bank/open-banking integrations slightly)
-    if cluster.slug == "bank-sms-auto-import":
-        feasibility_norm = 0.65
+    # Solo-builder feasibility proxy (penalize heavy automation/external integrations slightly)
+    if cluster.slug in ("bank-sms-auto-import", "automation-smart-features"):
+        feasibility_norm = 0.72
     elif cluster.slug == "sync-backup-data-loss":
         feasibility_norm = 0.78
     else:

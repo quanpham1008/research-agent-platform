@@ -296,7 +296,7 @@ def render_discovery_report(
                 lines.append(f"  - {ts.label}")
         lines.extend(
             [
-                "- **Thứ NÊN BỎ QUA ở MVP để tránh vết xe đổ của đối thủ lớn:** không nhồi tab đầu tư/chứng khoán/vay tiền/mạng xã hội; không buộc tạo tài khoản cloud độc quyền để bắt đầu ghi giao dịch; không chèn quảng cáo toàn màn hình.",
+                "- **Thứ NÊN BỎ QUA ở MVP để tránh vết xe đổ của đối thủ lớn:** không nhồi tính năng phụ râu ria làm chậm app; không buộc tạo tài khoản cloud độc quyền để bắt đầu sử dụng; không chèn quảng cáo toàn màn hình / quảng cáo lắc máy.",
                 "",
             ]
         )
@@ -352,6 +352,11 @@ def render_discovery_report(
                 f"- **Tần suất & Chống nhiễu:** {c.capped_mentions} đề cập hợp lệ (từ {c.total_raw_mentions} thô, trần ≤3/tác giả), **{c.unique_authors} tác giả duy nhất** trên **{len(c.platforms)} nền tảng** (`{', '.join(c.platforms)}`), thị trường `{', '.join(m.upper() for m in c.markets)}`.",
                 f"- **Cơ cấu nguồn:** {c.review_1_3_count} review 1–3★ từ App Store/Google Play · {c.social_count} thảo luận mạng xã hội/web · {c.weeks_active} tuần có dữ liệu.",
                 f"- **Thành phần điểm:** Importance `{opp.importance}/10` · Satisfaction `{sat_str}` · ODI `{opp.odi_score}/20` · WTP `{opp.wtp_norm}` (explicit={c.wtp_explicit_count}, implicit={c.wtp_implicit_count}) · Trend `{opp.trend_norm}` · Feasibility `{opp.feasibility_norm}`.",
+                (
+                    f"- **Từ khóa đặc thù nổi bật trong cụm (TF-IDF):** `{'`, `'.join(c.top_terms)}`"
+                    if c.top_terms
+                    else ""
+                ),
                 "",
             ]
         )

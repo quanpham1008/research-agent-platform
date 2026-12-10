@@ -1,4 +1,4 @@
-"""Pain clustering (cross-lingual thematic + TF-IDF residual) and competitor app profiling."""
+"""Domain-agnostic cross-lingual pain clustering (universal app themes + TF-IDF emerging clusters)."""
 
 from __future__ import annotations
 
@@ -23,102 +23,101 @@ class ThemeRule:
     slug: str
     title: str
     description: str
-    trend_query_en: str
-    trend_query_vi: str
+    trend_suffix_en: str
+    trend_suffix_vi: str
     pattern: re.Pattern[str]
 
 
-# Cross-lingual canonical pain themes (EN / VI / ZH) so identical pain points across
-# App Store VN, Google Play US, YouTube, HN, and V2EX merge into one corroborated cluster.
+# Universal cross-lingual (EN / VI / ZH) pain themes applicable to any mobile/web app niche.
 THEME_RULES: tuple[ThemeRule, ...] = (
     ThemeRule(
         slug="paywall-ads-pricing",
         title="Quảng cáo dày đặc, paywall & subscription quá đắt",
-        description="Người dùng phàn nàn app chèn quảng cáo gây khó chịu, khóa tính năng cơ bản sau paywall hoặc phí thuê bao tháng quá cao so với nhu cầu cá nhân.",
-        trend_query_en="expense tracker",
-        trend_query_vi="quản lý chi tiêu",
+        description="Người dùng phàn nàn app chèn quảng cáo gây khó chịu, khóa tính năng cơ bản sau paywall hoặc phí thuê bao định kỳ quá cao.",
+        trend_suffix_en="free",
+        trend_suffix_vi="miễn phí",
         pattern=re.compile(
-            r"quảng cáo|thu phí|bắt trả phí|hút máu|đắt quá|quá đắt|gói pro|mua gói|"
-            r"\bads?\b|\bpaywall\b|\bsubscription\b|\bexpensive\b|\boverpriced\b|\bmonthly fee\b|\bpremium\b|\bfree tier\b|\bpricing\b|"
-            r"广告|收费|太贵|会员|订阅|买断|付费",
+            r"quảng cáo|thu phí|bắt trả phí|hút máu|đắt quá|quá đắt|gói pro|mua gói|trả tiền|"
+            r"\bads?\b|\bpaywall\b|\bsubscription\b|\bexpensive\b|\boverpriced\b|\bmonthly fee\b|\bpremium\b|\bfree tier\b|\bpricing\b|\bcharged\b|"
+            r"广告|收费|太贵|会员|订阅|买断|付费|扣费",
             re.IGNORECASE,
         ),
     ),
     ThemeRule(
-        slug="bank-sms-auto-import",
-        title="Thiếu tự động nhập giao dịch (đồng bộ ngân hàng / SMS / OCR hóa đơn)",
-        description="Người dùng thấy nhập tay từng khoản chi tốn thời gian và dễ bỏ cuộc; họ muốn tự động đọc thông báo ngân hàng/ví điện tử hoặc chụp hóa đơn (OCR).",
-        trend_query_en="receipt scanner app",
-        trend_query_vi="ứng dụng quản lý chi tiêu",
+        slug="automation-smart-features",
+        title="Thiếu tự động hóa, nhận diện thông minh (OCR / Scan / AI / Nhắc nhở / Tích hợp)",
+        description="Người dùng mất nhiều công nhập liệu thủ công hoặc thiếu tính năng tự động nhận diện, quét, nhắc nhở đúng lúc và tích hợp hệ sinh thái.",
+        trend_suffix_en="",
+        trend_suffix_vi="",
         pattern=re.compile(
-            r"ngân hàng|tin nhắn|biến động số dư|tự động|nhập tay|thủ công|hóa đơn|chụp|quét|giọng nói|lười nhập|quên ghi|"
-            r"\bbank(?:ing)?\b|\bplaid\b|\bauto[- ]?(?:import|track|sync|categoriz)\w*\b|\breceipt\b|\bocr\b|\bscan\w*\b|\bmanual(?:ly)?\b|\bsms\b|"
-            r"自动记账|银行|微信|支付宝|账单|手动|拍照|识别|语音|发票",
+            r"tự động|nhập tay|thủ công|nhắc nhở|thông báo|quét|chụp|nhận diện|giọng nói|tích hợp|widget|kết nối|ngân hàng|mã vạch|calo|hóa đơn|"
+            r"\bauto[- ]?(?:import|track|sync|detect|scan|categoriz)\w*\b|\bmanual(?:ly)?\b|\bscan(?:ner|ning)?\b|\bocr\b|\bbarcode\b|\breminder\w*\b|\bnotification\w*\b|\bwidget\w*\b|\bintegrat\w*\b|\bbank\b|\bai\b|"
+            r"自动|手动|提醒|通知|扫描|拍照|识别|语音|小组件|同步|集成|打卡",
             re.IGNORECASE,
         ),
     ),
     ThemeRule(
         slug="sync-backup-data-loss",
-        title="Lỗi đồng bộ, mất dữ liệu & thiếu sao lưu / chế độ offline đáng tin cậy",
-        description="Người dùng bị mất lịch sử giao dịch sau khi cập nhật hoặc đổi máy, lỗi đồng bộ giữa các thiết bị, hoặc lo ngại ép lưu cloud / quyền riêng tư.",
-        trend_query_en="budget tracker",
-        trend_query_vi="sổ thu chi",
+        title="Lỗi đồng bộ đa thiết bị, mất dữ liệu & thiếu sao lưu / chế độ offline",
+        description="Người dùng bị mất dữ liệu khi cập nhật hoặc đổi máy (iOS ↔ Android), lỗi đồng bộ cloud, hoặc muốn dùng offline bảo mật không lệ thuộc server.",
+        trend_suffix_en="offline",
+        trend_suffix_vi="",
         pattern=re.compile(
-            r"mất dữ liệu|mất hết|đồng bộ|sao lưu|backup|đăng nhập|tài khoản|offline|ngoại tuyến|bảo mật|riêng tư|"
-            r"\bsync\w*\b|\blost (?:all |my )?data\b|\bdata loss\b|\bbackup\b|\boffline\b|\bprivacy\b|\blocal[- ]?first\b|\bcloud\b|\blogin\b|\bsign[- ]?in\b|"
-            r"同步|数据丢失|丢失|备份|离线|本地|隐私|云端|登录",
+            r"mất dữ liệu|mất hết|đồng bộ|sao lưu|backup|đăng nhập|tài khoản|offline|ngoại tuyến|bảo mật|riêng tư|đổi máy|"
+            r"\bsync\w*\b|\blost (?:all |my )?data\b|\bdata loss\b|\bbackup\b|\boffline\b|\bprivacy\b|\blocal[- ]?first\b|\bcloud\b|\blogin\b|\bsign[- ]?in\b|\bicloud\b|"
+            r"同步|数据丢失|丢失|备份|离线|本地|隐私|云端|登录|换手机",
             re.IGNORECASE,
         ),
     ),
     ThemeRule(
         slug="crash-bugs-performance",
         title="App hay crash, lag, lỗi cập nhật & thiếu ổn định",
-        description="Người dùng gặp tình trạng văng app, treo màn hình, mở chậm hoặc tính năng bị hỏng ngay sau các bản cập nhật mới.",
-        trend_query_en="budget app alternative",
-        trend_query_vi="app ghi chép chi tiêu",
+        description="Người dùng gặp tình trạng văng app, treo màn hình, mở chậm hoặc tính năng quen thuộc bị hỏng ngay sau bản cập nhật mới.",
+        trend_suffix_en="alternative",
+        trend_suffix_vi="",
         pattern=re.compile(
-            r"văng|treo|giật|lag|chậm|lỗi|không mở được|cập nhật xong|"
-            r"\bcrash\w*\b|\bbug\w*\b|\bfreez\w*\b|\bslow\b|\bbroken\b|\bglitch\w*\b|\bloading\b|\bupdate broke\b|\bunusable\b|"
-            r"崩溃|闪退|卡顿|打不开|更新后|bug",
+            r"văng|treo|giật|lag|chậm|lỗi|không mở được|cập nhật xong|đứng máy|"
+            r"\bcrash\w*\b|\bbug\w*\b|\bfreez\w*\b|\bslow\b|\bbroken\b|\bglitch\w*\b|\bloading\b|\bupdate\b|\bunusable\b|\bdoesn'?t work\b|"
+            r"崩溃|闪退|卡顿|打不开|更新后|bug|闪退",
             re.IGNORECASE,
         ),
     ),
     ThemeRule(
         slug="export-reporting-analytics",
-        title="Thiếu báo cáo trực quan, phân loại linh hoạt & xuất CSV/Excel",
-        description="Người dùng cần xuất dữ liệu sang Excel/CSV để tự phân tích hoặc quyết toán, cần bộ lọc/danh mục tùy biến và biểu đồ rõ ràng hơn.",
-        trend_query_en="expense spreadsheet",
-        trend_query_vi="quản lý chi tiêu cá nhân",
+        title="Thiếu thống kê/báo cáo trực quan, tùy biến & xuất dữ liệu mở (CSV/PDF/Excel)",
+        description="Người dùng cần thống kê rõ ràng theo nhiều khung thời gian, tùy biến linh hoạt và xuất dữ liệu chuẩn sang CSV/PDF/Excel mà không bị khóa chặt.",
+        trend_suffix_en="app",
+        trend_suffix_vi="",
         pattern=re.compile(
-            r"xuất|excel|csv|báo cáo|biểu đồ|thống kê|danh mục|phân loại|ngân sách|hạn mức|"
-            r"\bexport\b|\bcsv\b|\bexcel\b|\bspreadsheet\b|\breport\w*\b|\bchart\w*\b|\bcategor\w*\b|\bbudget\w*\b|\bfilter\w*\b|"
-            r"导出|报表|图表|统计|分类|预算|excel|csv",
+            r"xuất|excel|csv|pdf|báo cáo|biểu đồ|thống kê|danh mục|phân loại|tùy chỉnh|tùy biến|bộ lọc|tìm kiếm|"
+            r"\bexport\b|\bcsv\b|\bexcel\b|\bpdf\b|\bspreadsheet\b|\breport\w*\b|\bchart\w*\b|\bstat(?:s|istics)?\b|\bcustomiz\w*\b|\bcategor\w*\b|\bfilter\w*\b|\bsearch\b|"
+            r"导出|报表|图表|统计|分类|自定义|筛选|搜索|excel|csv|pdf",
             re.IGNORECASE,
         ),
     ),
     ThemeRule(
         slug="ux-complexity-bloated",
         title="Giao diện rườm rà, nhiều tính năng thừa & khó thao tác nhanh",
-        description="Người dùng muốn app tối giản, ghi 1 khoản trong vài giây thay vì giao diện rối mắt, nhồi nhét tính năng xã hội/vay vốn/đầu tư.",
-        trend_query_en="budget app",
-        trend_query_vi="app quản lý chi tiêu",
+        description="Người dùng muốn trải nghiệm gọn, mở lên thao tác xong trong vài giây thay vì giao diện rối mắt, nhiều bước hoặc đổi UI làm khó dùng.",
+        trend_suffix_en="simple",
+        trend_suffix_vi="",
         pattern=re.compile(
-            r"rườm rà|khó dùng|rối mắt|phức tạp|đơn giản|nhập nhanh|ghi nhanh|giao diện|"
-            r"\bcomplicated\b|\bclunky\b|\bbloated\b|\bconfusing\b|\bsimple\b|\bminimal\w*\b|\bui\b|\bux\b|\binterface\b|\bclean\b|"
-            r"复杂|繁琐|难用|界面|简洁|极简|干净|太乱|多余",
+            r"rườm rà|nhằng nhằng|khó dùng|rối mắt|phức tạp|đơn giản|nhập nhanh|ghi nhanh|giao diện|tối giản|"
+            r"\bcomplicated\b|\bclunky\b|\bbloated\b|\bconfusing\b|\bsimple\b|\bminimal\w*\b|\bui\b|\bux\b|\binterface\b|\bclean\b|\bdark mode\b|"
+            r"复杂|繁琐|难用|界面|简洁|极简|干净|太乱|多余|夜间模式",
             re.IGNORECASE,
         ),
     ),
     ThemeRule(
-        slug="shared-family-multi-currency",
-        title="Chi tiêu chung (gia đình/cặp đôi) & đa tiền tệ chưa tốt",
-        description="Người dùng muốn ghi chung sổ chi tiêu giữa vợ chồng/nhóm bạn hoặc theo dõi nhiều loại tiền tệ khi đi du lịch/làm việc quốc tế.",
-        trend_query_en="splitwise",
-        trend_query_vi="chia tiền nhóm",
+        slug="sharing-localization-ecosystem",
+        title="Thiếu chia sẻ nhóm/gia đình, đa ngôn ngữ/dữ liệu bản địa & đa nền tảng",
+        description="Người dùng cần dùng chung trong gia đình/nhóm, dữ liệu phù hợp bản địa (tiếng Việt/chế độ bản địa) hoặc hỗ trợ đồng đều iOS/Android/Web/Watch.",
+        trend_suffix_en="",
+        trend_suffix_vi="tiếng việt",
         pattern=re.compile(
-            r"gia đình|vợ chồng|chia tiền|nhóm|đa tiền tệ|ngoại tệ|tỷ giá|"
-            r"\bshared?\b|\bcouple\w*\b|\bfamily\b|\bsplit\w*\b|\bmulti[- ]?currenc\w*\b|\bcurrenc\w*\b|\bexchange rate\b|"
-            r"家庭|情侣|多人|共享|AA|多币种|汇率",
+            r"gia đình|vợ chồng|chia sẻ|nhóm|tiếng việt|việt nam|đa nền tảng|ipad|mac|web|apple watch|"
+            r"\bshared?\b|\bcouple\w*\b|\bfamily\b|\bgroup\b|\bteam\b|\bvietnamese\b|\blanguage\b|\bipad\b|\bdesktop\b|\bweb app\b|\bapple watch\b|\bmulti[- ]?currenc\w*\b|"
+            r"家庭|情侣|多人|共享|中文|汉化|网页版|桌面版|ipad|手表",
             re.IGNORECASE,
         ),
     ),
@@ -160,6 +159,7 @@ class PainCluster:
     wtp_explicit_count: int
     wtp_implicit_count: int
     platform_hint_counts: dict[str, int]
+    top_terms: list[str] = field(default_factory=list)
     top_quotes: list[EvidenceQuote] = field(default_factory=list)
 
 
@@ -184,7 +184,6 @@ def _cap_by_author(signals: Sequence[PainSignal]) -> list[PainSignal]:
     """Enforce max 3 mentions per author_hash per cluster to suppress noisy individuals."""
     counts: Counter[str] = Counter()
     kept: list[PainSignal] = []
-    # Keep highest-severity / highest-engagement signals per author first
     ordered = sorted(
         signals,
         key=lambda s: (s.severity, s.wtp_signal == "explicit", s.likes, len(s.excerpt)),
@@ -211,6 +210,50 @@ def _weeks_active(signals: Sequence[PainSignal]) -> int:
             iso = dt.isocalendar()
             weeks.add((iso.year, iso.week))
     return len(weeks)
+
+
+def _extract_top_terms(signals: Sequence[PainSignal], limit: int = 6) -> list[str]:
+    texts = [s.excerpt for s in signals if len(s.excerpt) >= 15]
+    if len(texts) < 3:
+        return []
+    try:
+        vec = TfidfVectorizer(
+            token_pattern=r"(?u)\b[a-zA-ZÀ-ỹ\u4e00-\u9fff]{3,}\b",
+            max_features=300,
+            stop_words="english",
+            min_df=2,
+        )
+        X = vec.fit_transform(texts)
+        scores = np.asarray(X.sum(axis=0)).ravel()
+        names = vec.get_feature_names_out()
+        stop_vi = {
+            "không", "được", "của", "cho", "nhưng", "nhiều", "người", "dùng",
+            "này", "mình", "app", "ứng", "dụng", "rất", "với", "các", "cũng",
+            "tôi", "khi", "còn", "như", "phải", "nên", "mới", "bạn", "đang",
+        }
+        order = np.argsort(scores)[::-1]
+        out: list[str] = []
+        for idx in order:
+            term = str(names[idx])
+            if term.lower() in stop_vi:
+                continue
+            out.append(term)
+            if len(out) >= limit:
+                break
+        return out
+    except ValueError:
+        return []
+
+
+def _compose_trend_query(base: str, suffix: str) -> str:
+    base_clean = base.strip()
+    suf_clean = suffix.strip()
+    if not suf_clean or suf_clean.lower() in base_clean.lower():
+        return base_clean
+    # Keep Google Trends queries concise (2-4 words) so Trends returns signal instead of empty
+    if len(base_clean.split()) >= 3:
+        return base_clean
+    return f"{suf_clean} {base_clean}" if suf_clean in ("free", "offline", "simple") else f"{base_clean} {suf_clean}"
 
 
 def _build_cluster(
@@ -240,12 +283,12 @@ def _build_cluster(
     for s in capped:
         hint_counts.update(s.platform_hints)
 
-    # Pick diverse top quotes across platforms/markets (max 5)
     quotes: list[EvidenceQuote] = []
     used_platforms: Counter[str] = Counter()
     ranked = sorted(
         capped,
         key=lambda s: (
+            s.kind == "review",
             s.wtp_signal == "explicit",
             s.severity,
             s.likes,
@@ -294,6 +337,7 @@ def _build_cluster(
         wtp_explicit_count=wtp_exp,
         wtp_implicit_count=wtp_imp,
         platform_hint_counts=dict(hint_counts),
+        top_terms=_extract_top_terms(capped),
         top_quotes=quotes,
     )
 
@@ -301,10 +345,10 @@ def _build_cluster(
 def cluster_pain_signals(
     signals: Sequence[PainSignal],
     *,
-    default_trend_en: str = "expense tracker app",
-    default_trend_vi: str = "app quản lý chi tiêu",
+    default_trend_en: str = "productivity app",
+    default_trend_vi: str = "ứng dụng",
 ) -> list[PainCluster]:
-    """Group pain signals into canonical cross-lingual themes + TF-IDF residual clusters."""
+    """Group pain signals into universal cross-lingual themes + TF-IDF emerging niche clusters."""
     if not signals:
         return []
 
@@ -331,13 +375,12 @@ def cluster_pain_signals(
                 slug=r.slug,
                 title=r.title,
                 description=r.description,
-                trend_query_en=r.trend_query_en,
-                trend_query_vi=r.trend_query_vi,
+                trend_query_en=_compose_trend_query(default_trend_en, r.trend_suffix_en),
+                trend_query_vi=_compose_trend_query(default_trend_vi, r.trend_suffix_vi),
                 raw_signals=group,
             )
         )
 
-    # Cluster residual unmatched signals using character-ngram TF-IDF + AgglomerativeClustering
     if len(unmatched) >= 4:
         texts = [s.excerpt for s in unmatched]
         vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), max_features=2000)
@@ -361,8 +404,8 @@ def cluster_pain_signals(
             clusters.append(
                 _build_cluster(
                     slug=f"emerging-cluster-{cid + 1}",
-                    title=f"Vấn đề phát sinh #{cid + 1}: {lead}",
-                    description="Nhóm phàn nàn tự động gom cụm bằng TF-IDF ngoài các chủ đề mẫu sẵn.",
+                    title=f"Vấn đề đặc thù ngách #{cid + 1}: {lead}",
+                    description="Nhóm phàn nàn đặc thù của ngách tự động gom cụm bằng TF-IDF ngoài các nhóm phổ quát.",
                     trend_query_en=default_trend_en,
                     trend_query_vi=default_trend_vi,
                     raw_signals=grp,
@@ -403,7 +446,7 @@ def build_competitor_profiles(items: Sequence[ItemDoc]) -> list[CompetitorAppPro
         currency = app.meta.get("currency") or ""
         if price_val is None:
             price = None
-        elif price_val == 0 or price_val == 0.0:
+        elif price_val in (0, 0.0):
             price = "Free"
         else:
             price = f"{price_val} {currency}".strip()

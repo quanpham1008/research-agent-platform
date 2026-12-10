@@ -1,4 +1,4 @@
-"""Deep competitor feature matrix, per-app teardown (praise vs complaints), and competitive gap analysis."""
+"""Domain-agnostic competitor feature matrix, per-app teardown (praise vs complaints), and competitive gap analysis."""
 
 from __future__ import annotations
 
@@ -24,10 +24,10 @@ class CapabilitySpec:
 CAPABILITIES: tuple[CapabilitySpec, ...] = (
     CapabilitySpec(
         key="quick_entry",
-        label="Nhập nhanh & giao diện tối giản",
-        short_label="Nhập nhanh / UX",
+        label="Thao tác nhanh, widget & giao diện tối giản",
+        short_label="UX / Nhanh",
         listing_pattern=re.compile(
-            r"đơn giản|nhanh chóng|dễ dùng|trực quan|\bsimple\b|\bfast\b|\beasy\b|\bclean\b|\bintuitive\b|简洁|极简|快速|一键",
+            r"đơn giản|nhanh chóng|dễ dùng|trực quan|widget|\bsimple\b|\bfast\b|\beasy\b|\bclean\b|\bintuitive\b|\bwidget\b|简洁|极简|快速|一键|小组件",
             re.IGNORECASE,
         ),
         complaint_pattern=re.compile(
@@ -37,39 +37,41 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             re.IGNORECASE,
         ),
         praise_pattern=re.compile(
-            r"dễ dùng|đơn giản|tiện lợi|gọn|mượt|nhanh|dễ thương|đẹp|"
+            r"dễ dùng|đơn giản|tiện lợi|gọn|mượt|nhanh|đẹp|"
             r"\bsimple\b|\beasy to use\b|\bclean\b|\bfast\b|\bsmooth\b|\bgreat ui\b|\blove\b|"
             r"简洁|好用|方便|流畅|干净",
             re.IGNORECASE,
         ),
-        wedge_angle="Ghi 1 giao dịch ≤ 3 giây (1 chạm mở bàn phím số + danh mục gợi ý thông minh), không nhồi nhét tab vay vốn/xã hội.",
+        wedge_angle="Tối giản luồng lõi (thao tác xong ≤ 3 giây + widget màn hình chính), cắt bỏ tính năng râu ria làm chậm app.",
     ),
     CapabilitySpec(
         key="auto_import",
-        label="Tự động nhập (Ngân hàng / SMS / Apple Pay / OCR hóa đơn)",
-        short_label="Tự động / OCR",
+        label="Tự động hóa, nhận diện thông minh & nhắc nhở (Scan / OCR / AI / Reminder)",
+        short_label="Tự động / Smart",
         listing_pattern=re.compile(
-            r"ngân hàng|tự động|quét hóa đơn|chụp hóa đơn|\bbank\b|\bauto[- ]?sync\b|\breceipt\b|\bocr\b|\bscan\b|自动记账|银行|发票|识别|扫描",
+            r"tự động|quét|chụp|nhận diện|nhắc nhở|thông minh|ai|ngân hàng|mã vạch|"
+            r"\bauto\b|\bscan\w*\b|\bocr\b|\bbarcode\b|\breminder\w*\b|\bsmart\b|\bai\b|\bbank\b|\bhealthkit\b|\bapple health\b|"
+            r"自动|扫描|识别|提醒|智能|拍照|语音",
             re.IGNORECASE,
         ),
         complaint_pattern=re.compile(
-            r"không kết nối|ngân hàng|tin nhắn|nhập tay|thủ công|không đọc được|quét lỗi|nhận diện sai|"
-            r"\bbank\b|\bplaid\b|\bdisconnect\w*\b|\bmanual\b|\breceipt\b|\bocr\b|\bscan\b|\badd more banks\b|"
-            r"自动记账|银行|微信|支付宝|手动|识别不了|不准确",
+            r"không kết nối|nhập tay|thủ công|không đọc được|quét lỗi|nhận diện sai|không nhắc|không báo|thiếu dữ liệu|"
+            r"\bmanual\b|\bscan\w*\b|\bocr\b|\bbarcode\b|\breminder\w*\b|\bnotification\w*\b|\bnot accurate\b|\bbank\b|\bdisconnect\w*\b|"
+            r"自动|手动|识别不了|不准确|不提醒|扫描|银行",
             re.IGNORECASE,
         ),
         praise_pattern=re.compile(
-            r"tự động|quét hóa đơn|liên kết ngân hàng|\bauto\b|\breceipt\b|\bbank sync\b|自动记账|识别准",
+            r"tự động|quét nhanh|chính xác|nhắc nhở tốt|\bauto\b|\baccurate\b|\bscan\b|\breminder\b|自动|识别准|提醒好用",
             re.IGNORECASE,
         ),
-        wedge_angle="Tự động ghi qua chụp hóa đơn AI/OCR hoặc shortcut thông báo biến động số dư (không đòi mật khẩu ngân hàng).",
+        wedge_angle="Tự động hóa bước nhập liệu tốn công nhất (chụp/scan/share nhanh, nhắc nhở đúng ngữ cảnh, dữ liệu bản địa chính xác).",
     ),
     CapabilitySpec(
         key="cross_sync",
-        label="Đồng bộ đa thiết bị & chuyển đổi iOS ↔ Android",
+        label="Đồng bộ đa thiết bị & chuyển đổi iOS ↔ Android / Web",
         short_label="Sync đa thiết bị",
         listing_pattern=re.compile(
-            r"đồng bộ|đa thiết bị|icloud|google drive|\bsync\b|\bcloud\b|\bmulti[- ]?device\b|同步|多设备|云同步",
+            r"đồng bộ|đa thiết bị|icloud|google drive|web|\bsync\b|\bcloud\b|\bmulti[- ]?device\b|\bcross[- ]?platform\b|同步|多设备|云同步|跨平台",
             re.IGNORECASE,
         ),
         complaint_pattern=re.compile(
@@ -82,7 +84,7 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
             r"đồng bộ tốt|đồng bộ nhanh|\bsyncs? well\b|\bseamless sync\b|同步快|多端同步",
             re.IGNORECASE,
         ),
-        wedge_angle="Đồng bộ hai chiều iOS ↔ Android ổn định + công cụ di chuyển dữ liệu 1 chạm không lệ thuộc độc quyền iCloud.",
+        wedge_angle="Đồng bộ hai chiều iOS ↔ Android ổn định và khôi phục 1 chạm khi đổi máy, không khóa chặt vào 1 hệ sinh thái.",
     ),
     CapabilitySpec(
         key="offline_backup",
@@ -94,95 +96,97 @@ CAPABILITIES: tuple[CapabilitySpec, ...] = (
         ),
         complaint_pattern=re.compile(
             r"sao lưu|backup|mất dữ liệu|mất hết|server is busy|ngoại tuyến|offline|không có mạng|bắt đăng nhập|"
-            r"\bbackup\b|\bauto[- ]?backup\b|\boffline\b|\blost data\b|\bprivacy\b|\baccount required\b|"
-            r"备份|离线|本地|纯本地|云服务|隐私|跑路",
+            r"\bbackup\b|\bauto[- ]?backup\b|\boffline\b|\blost data\b|\bprivacy\b|\baccount required\b|\bsign[- ]?in\b|"
+            r"备份|离线|本地|纯本地|云服务|隐私|跑路|强制登录",
             re.IGNORECASE,
         ),
         praise_pattern=re.compile(
             r"offline|không cần mạng|sao lưu|\boffline\b|\bbackup\b|\bprivate\b|本地|离线|安全",
             re.IGNORECASE,
         ),
-        wedge_angle="Kiến trúc Local-first (SQLite trên máy chạy 100% offline) + auto-backup thẳng vào Google Drive/OneDrive/iCloud của chính người dùng.",
+        wedge_angle="Kiến trúc Local-first (dùng 100% offline không bắt buộc tài khoản) + auto-backup thẳng vào Google Drive/iCloud của chính người dùng.",
     ),
     CapabilitySpec(
         key="export_import",
-        label="Xuất / Nhập dữ liệu chuẩn (CSV / Excel Export & Restore)",
-        short_label="Xuất CSV/Excel",
+        label="Xuất / Nhập dữ liệu mở (CSV / PDF / Excel / Markdown)",
+        short_label="Xuất dữ liệu",
         listing_pattern=re.compile(
-            r"xuất|excel|csv|pdf|\bexport\b|\bcsv\b|\bexcel\b|\bpdf\b|导出|excel|csv",
+            r"xuất|excel|csv|pdf|markdown|\bexport\b|\bcsv\b|\bexcel\b|\bpdf\b|\bmarkdown\b|导出|excel|csv|pdf",
             re.IGNORECASE,
         ),
         complaint_pattern=re.compile(
-            r"xuất|export|restore|nhập file|excel|csv|không mở được file|lỗi font|"
-            r"\bexport\b|\bimport\b|\bcsv\b|\bexcel\b|\brestore\b|\bspreadsheet\b|"
-            r"导出|导入|恢复|excel|csv",
+            r"xuất|export|restore|nhập file|excel|csv|pdf|không mở được file|lỗi font|watermark|"
+            r"\bexport\b|\bimport\b|\bcsv\b|\bexcel\b|\bpdf\b|\brestore\b|\bwatermark\b|"
+            r"导出|导入|恢复|水印|excel|csv|pdf",
             re.IGNORECASE,
         ),
         praise_pattern=re.compile(
-            r"xuất excel|xuất file|\bexport\b|\bcsv\b|\bexcel\b|导出方便",
+            r"xuất file|xuất pdf|xuất excel|\bexport\b|\bpdf\b|\bcsv\b|导出方便",
             re.IGNORECASE,
         ),
-        wedge_angle="Xuất/nhập CSV/Excel chuẩn UTF-8 miễn phí (kèm restore trọn vẹn không mất danh mục/đính kèm) để người dùng không bị khóa chặt (no vendor lock-in).",
+        wedge_angle="Cho phép xuất/nhập dữ liệu chuẩn (CSV/PDF/JSON sạch, không đóng watermark khó chịu) để người dùng yên tâm không bị khóa chặt.",
     ),
     CapabilitySpec(
         key="budget_report",
-        label="Ngân sách, danh mục linh hoạt & báo cáo trực quan",
-        short_label="Ngân sách / Báo cáo",
+        label="Thống kê, báo cáo tiến độ & tùy biến linh hoạt",
+        short_label="Thống kê / Tùy biến",
         listing_pattern=re.compile(
-            r"ngân sách|báo cáo|biểu đồ|thống kê|danh mục|\bbudget\b|\breport\b|\bchart\b|\banalytics\b|\bcategor\w*\b|预算|报表|图表|统计|分类",
+            r"báo cáo|biểu đồ|thống kê|danh mục|tùy chỉnh|mục tiêu|ngân sách|lịch sử|"
+            r"\bchart\b|\breport\b|\banalytics\b|\bstat(?:s|istics)?\b|\bcustomiz\w*\b|\bgoal\w*\b|\bbudget\b|\bstreak\b|"
+            r"报表|图表|统计|分类|自定义|目标|打卡|趋势",
             re.IGNORECASE,
         ),
         complaint_pattern=re.compile(
-            r"biểu đồ|báo cáo|thống kê|danh mục|phân loại|ngân sách|hạn mức|số dư sai|loạn|tính sai|"
-            r"\bchart\b|\breport\b|\bcategor\w*\b|\bbudget\b|\bbalance\b|\bwrong total\b|\bdisappear\w*\b|"
-            r"报表|图表|分类|预算|统计|余额错",
+            r"biểu đồ|báo cáo|thống kê|danh mục|phân loại|tùy chỉnh|tính sai|loạn|thiếu thống kê|"
+            r"\bchart\b|\breport\b|\bcategor\w*\b|\bstat(?:s|istics)?\b|\bcustomiz\w*\b|\bwrong\b|\bdisappear\w*\b|\bbudget\b|"
+            r"报表|图表|分类|统计|自定义|不准|消失",
             re.IGNORECASE,
         ),
         praise_pattern=re.compile(
-            r"biểu đồ đẹp|rõ ràng|trực quan|kiểm soát chi tiêu|\bcharts?\b|\breports?\b|\bbudget\w*\b|图表清晰|统计好用",
+            r"biểu đồ đẹp|rõ ràng|trực quan|thống kê hay|\bcharts?\b|\breports?\b|\bstats?\b|\bvisual\b|图表清晰|统计好用",
             re.IGNORECASE,
         ),
-        wedge_angle="Báo cáo dòng tiền ròng rõ ràng, hỗ trợ danh mục con không giới hạn, kỳ lương tùy chỉnh (không ép ngày 1 dương lịch) và cảnh báo vượt ngân sách.",
+        wedge_angle="Thống kê tiến độ trực quan theo tuần/tháng/năm + tùy biến danh mục, chu kỳ và mục tiêu cá nhân không rập khuôn.",
     ),
     CapabilitySpec(
         key="shared_multi",
-        label="Chi tiêu chung (gia đình/cặp đôi) & đa tiền tệ",
-        short_label="Chung / Đa tiền tệ",
+        label="Chia sẻ nhóm/gia đình & Bản địa hóa (Tiếng Việt / Dữ liệu địa phương)",
+        short_label="Chia sẻ / Bản địa",
         listing_pattern=re.compile(
-            r"gia đình|nhóm|đa tiền tệ|ngoại tệ|nhiều ví|\bshared?\b|\bfamily\b|\bcouple\b|\bmulti[- ]?currenc\w*\b|\bcurrenc\w*\b|家庭|多人|共享|多币种|汇率",
+            r"gia đình|nhóm|chia sẻ|tiếng việt|đa ngôn ngữ|cộng đồng|\bshared?\b|\bfamily\b|\bgroup\b|\bteam\b|\blanguage\b|\bmulti[- ]?currenc\w*\b|家庭|多人|共享|社区|多语言",
             re.IGNORECASE,
         ),
         complaint_pattern=re.compile(
-            r"gia đình|vợ chồng|chia tiền|nhóm|đa tiền tệ|tỷ giá|ngoại tệ|"
-            r"\bshared?\b|\bgroup\b|\bfamily\b|\bcouple\b|\bcurrenc\w*\b|\bexchange rate\b|\bother country\b|"
-            r"家庭|情侣|共享|多人|多币种|汇率",
+            r"gia đình|vợ chồng|chia sẻ|nhóm|không có tiếng việt|dịch tệ|thiếu món việt|thiếu ngân hàng việt|"
+            r"\bshared?\b|\bgroup\b|\bfamily\b|\blanguage\b|\btranslation\b|\blocal\b|\bcountry\b|"
+            r"家庭|共享|多人|中文|汉化|本地化",
             re.IGNORECASE,
         ),
         praise_pattern=re.compile(
-            r"nhiều ví|đa tiền tệ|chia sẻ|\bmulti[- ]?currency\b|\bshared\b|多币种|共享账本",
+            r"chia sẻ|tiếng việt|hỗ trợ tốt|\bshared\b|\bfamily\b|\blocal\b|共享|中文",
             re.IGNORECASE,
         ),
-        wedge_angle="Sổ chung gia đình/cặp đôi phân quyền rõ ràng (xem được hóa đơn đính kèm của nhau, không trộn lẫn số dư ví cá nhân) + đa tiền tệ tự động tỷ giá.",
+        wedge_angle="Làm tốt bản địa hóa (tiếng Việt tự nhiên, dữ liệu/thói quen địa phương chuẩn) và chia sẻ nhóm/gia đình rõ ràng.",
     ),
     CapabilitySpec(
         key="fair_pricing",
-        label="Giá minh bạch / Không quảng cáo khó chịu / Có gói mua đứt",
+        label="Giá minh bạch / Sạch quảng cáo / Có gói mua đứt (Lifetime)",
         short_label="Giá / Quảng cáo",
         listing_pattern=re.compile(
             r"miễn phí|không quảng cáo|\bfree\b|\bno ads\b|\blifetime\b|免费|无广告|买断",
             re.IGNORECASE,
         ),
         complaint_pattern=re.compile(
-            r"quảng cáo|thu phí|bắt trả phí|hút máu|đắt quá|quá đắt|lừa đảo|mua vip|mua bản quyền|gói pro|"
-            r"\bads?\b|\bpaywall\b|\bsubscription\b|\bexpensive\b|\boverpriced\b|\bcharged\b|\bpremium\b|\bmonthly\b|"
-            r"广告|收费|太贵|会员|订阅|扣费|骗",
+            r"quảng cáo|thu phí|bắt trả phí|hút máu|đắt quá|quá đắt|lừa đảo|mua vip|mua bản quyền|gói pro|tự trừ tiền|"
+            r"\bads?\b|\bpaywall\b|\bsubscription\b|\bexpensive\b|\boverpriced\b|\bcharged\b|\bpremium\b|\bmonthly\b|\bcancel\b|"
+            r"广告|收费|太贵|会员|订阅|扣费|骗|自动续费",
             re.IGNORECASE,
         ),
         praise_pattern=re.compile(
             r"miễn phí|ít quảng cáo|không quảng cáo|giá hợp lý|\bno ads\b|\bminimal ads\b|\bworth (?:it|paying)\b|\bone[- ]time\b|无广告|免费|买断",
             re.IGNORECASE,
         ),
-        wedge_angle="Bản Free không quảng cáo popup che màn hình + gói Pro **mua đứt (lifetime)** hoặc subscription siêu nhẹ rõ ràng thay vì khóa tính năng cơ bản sau paywall đắt đỏ.",
+        wedge_angle="Không quảng cáo popup/lắc máy làm phiền; gói Pro minh bạch có lựa chọn **mua đứt (one-time)** và dùng thử rõ ràng không bẫy trừ tiền.",
     ),
 )
 
@@ -237,31 +241,28 @@ class CompetitiveLandscape:
     social_mentioned_competitors: list[tuple[str, int]]
 
 
-_KNOWN_SOCIAL_COMPETITORS: dict[str, re.Pattern[str]] = {
-    "Money Lover": re.compile(r"\bmoney\s*lover\b", re.IGNORECASE),
-    "MISA Sổ Thu Chi": re.compile(r"\bmisa\b|sổ thu chi misa", re.IGNORECASE),
-    "Money Note": re.compile(r"\bmoney\s*note\b", re.IGNORECASE),
-    "Money Manager (Realbyte)": re.compile(r"\bmoney\s*manager\b", re.IGNORECASE),
-    "Spendee": re.compile(r"\bspendee\b", re.IGNORECASE),
-    "Wallet (BudgetBakers)": re.compile(r"\bbudgetbakers\b|\bwallet by budgetbakers\b", re.IGNORECASE),
-    "YNAB": re.compile(r"\bynab\b", re.IGNORECASE),
-    "Monarch Money": re.compile(r"\bmonarch\b", re.IGNORECASE),
-    "Actual Budget": re.compile(r"\bactual\s*budget\b", re.IGNORECASE),
-    "Bluecoins": re.compile(r"\bbluecoins\b", re.IGNORECASE),
-    "钱迹 (Qianji)": re.compile(r"钱迹", re.IGNORECASE),
-    "一木记账 (Yimu)": re.compile(r"一木记账", re.IGNORECASE),
-    "随手记 (Suishouji)": re.compile(r"随手记", re.IGNORECASE),
-    "Beancount / Firefly III": re.compile(r"\bbeancount\b|\bfirefly\s*iii\b", re.IGNORECASE),
-}
-
-
 def _clean_quote(text: str, max_len: int = 190) -> str:
     flat = " ".join((text or "").replace("\r", " ").replace("\n", " ").split())
     return flat[:max_len].rstrip() + ("…" if len(flat) > max_len else "")
 
 
+def _brand_token_from_title(title: str) -> str | None:
+    """Extract concise brand name before ':' / '-' / '—' for social mention counting."""
+    raw = re.split(r"[:\-–—|（(]", title.strip())[0].strip()
+    if len(raw) < 3 or len(raw) > 32:
+        return None
+    generic = {
+        "expense tracker", "budget app", "habit tracker", "pdf scanner",
+        "document scanner", "calorie counter", "quản lý chi tiêu", "sổ thu chi",
+        "quản lý chi tiêu cá nhân", "scan pdf", "scanner", "tracker",
+    }
+    if raw.lower() in generic:
+        return None
+    return raw
+
+
 def analyze_competitors(items: Sequence[ItemDoc]) -> CompetitiveLandscape:
-    """Build per-competitor teardowns, capability matrix, and competitive gap map."""
+    """Build domain-agnostic competitor teardowns, capability matrix, and competitive gap map."""
     listings = [it for it in items if it.kind == "app_listing"]
     reviews_by_app: dict[tuple[str, str], list[ItemDoc]] = defaultdict(list)
     non_listings = [it for it in items if it.kind != "app_listing"]
@@ -270,15 +271,24 @@ def analyze_competitors(items: Sequence[ItemDoc]) -> CompetitiveLandscape:
         if it.kind == "review" and it.parent_id:
             reviews_by_app[(it.platform, it.parent_id)].append(it)
 
-    # Count competitor mentions across social discussions (HN, V2EX, Web, YouTube)
+    # Dynamically derive competitor brand patterns from collected app_listings
+    brand_patterns: dict[str, re.Pattern[str]] = {}
+    for app in listings:
+        brand = _brand_token_from_title(app.title or "")
+        if brand and brand not in brand_patterns:
+            escaped = re.escape(brand)
+            # Word boundaries for ASCII brands, substring for CJK
+            pat_str = rf"\b{escaped}\b" if brand.isascii() else escaped
+            brand_patterns[brand] = re.compile(pat_str, re.IGNORECASE)
+
     social_mentions: Counter[str] = Counter()
     for it in non_listings:
         if it.kind == "review":
             continue
         blob = f"{it.title} {it.text}"
-        for cname, pat in _KNOWN_SOCIAL_COMPETITORS.items():
+        for brand, pat in brand_patterns.items():
             if pat.search(blob):
-                social_mentions[cname] += 1
+                social_mentions[brand] += 1
 
     teardowns: list[CompetitorTeardown] = []
     seen_apps: set[tuple[str, str]] = set()
@@ -341,10 +351,7 @@ def analyze_competitors(items: Sequence[ItemDoc]) -> CompetitiveLandscape:
             )
             for r in sorted(
                 low_revs,
-                key=lambda x: (
-                    -(x.engagement.get("rating") or 3),
-                    len(x.text or ""),
-                ),
+                key=lambda x: (-(x.engagement.get("rating") or 3), len(x.text or "")),
                 reverse=True,
             )[:4]
             if len((r.text or "").strip()) >= 15
@@ -389,28 +396,18 @@ def analyze_competitors(items: Sequence[ItemDoc]) -> CompetitiveLandscape:
         key=lambda t: (t.low_star_reviews, t.total_reviews, t.rating_count), reverse=True
     )
 
-    # Aggregate capability gap map across all teardowns + social complaints
     gap_rows: list[CapabilityGapRow] = []
     for cap in CAPABILITIES:
-        apps_offering = sum(
-            1 for td in teardowns if td.capabilities[cap.key].listed
-        )
-        apps_broken = sum(
-            1 for td in teardowns if td.capabilities[cap.key].status == "broken"
-        )
-        store_complaints = sum(
-            td.capabilities[cap.key].complaint_count for td in teardowns
-        )
+        apps_offering = sum(1 for td in teardowns if td.capabilities[cap.key].listed)
+        apps_broken = sum(1 for td in teardowns if td.capabilities[cap.key].status == "broken")
+        store_complaints = sum(td.capabilities[cap.key].complaint_count for td in teardowns)
         social_complaints = sum(
             1
             for it in non_listings
-            if it.kind != "review"
-            and cap.complaint_pattern.search(f"{it.title} {it.text}")
+            if it.kind != "review" and cap.complaint_pattern.search(f"{it.title} {it.text}")
         )
         total_complaints = store_complaints + social_complaints
-        total_praises = sum(
-            td.capabilities[cap.key].praise_count for td in teardowns
-        )
+        total_praises = sum(td.capabilities[cap.key].praise_count for td in teardowns)
 
         if apps_broken >= 3 or (apps_offering >= 4 and total_complaints >= 25):
             classification = "BROKEN_PROMISE"
