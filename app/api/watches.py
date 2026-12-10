@@ -1,0 +1,118 @@
+"""REST API for managing continuous collection watches."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+
+from app.config.settings import Settings, get_settings
+from collection.watch_service import expand_watch_keywords
+from connectors.registry import build_default_registry
+from persistence.corpus_repository import CorpusRepository, DuplicateWatchError
+from persistence.models.corpus import Market, SeedApp, WatchDoc, WatchKeywords
+from persistence.mongo import get_db
+
+router = APIRouter(prefix="/api/watches", tags=["watches"])
+
+
+class WatchCreate(BaseModel):
+    slug: str = Field(..., min_length=2, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    name: str = Field(..., min_length=1, max_length=200)
+    description: str = ""
+    markets: list[Market] = Field(default_factory=lambda: ["vn", "us"], min_length=1)
+    keywords: WatchKeywords = Field(default_factory=WatchKeywords)
+    seed_apps: list[SeedApp] = Field(default_factory=list)
+    sources: list[str] | None = None
+    rss_feeds: list[str] = Field(default_factory=list)
+    active: bool = True
+
+
+class WatchPatch(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    markets: list[Market] | None = None
+    keywords: WatchKeywords | None = None
+    seed_apps: list[SeedApp] | None = None
+    sources: list[str] | None = None
+    rss_feeds: list[str] | None = None
+    active: bool | None = None
+
+
+def get_watch_settings() -> Settings:
+    return get_settings()
+
+
+def get_corpus_repo(
+    settings: Annotated[Settings, Depends(get_watch_settings)],
+) -> CorpusRepository:
+    return CorpusRepository(get_db(settings))
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_watch(
+    body: WatchCreate,
+    settings: Annotated[Settings, Depends(get_watch_settings)],
+    repo: Annotated[CorpusRepository, Depends(get_corpus_repo)],
+) -> dict:
+    keywords, expanded = await expand_watch_keywords(
+        body.name, body.description, body.markets, body.keywords, settings
+    )
+    sources = (
+        body.sources
+        if body.sources is not None
+        else build_default_registry(settings).default_sources_for_markets(body.markets)
+    )
+    doc = WatchDoc(
+        slug=body.slug,
+        name=body.name,
+        description=body.description,
+        markets=body.markets,
+        keywords=keywords,
+        keywords_expanded=expanded,
+        seed_apps=body.seed_apps,
+        sources=sources,
+        rss_feeds=body.rss_feeds,
+        active=body.active,
+    )
+    try:
+        created = await repo.create_watch(doc)
+    except DuplicateWatchError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return created.model_dump(by_alias=True, mode="json")
+
+
+@router.get("")
+async def list_watches(
+    repo: Annotated[CorpusRepository, Depends(get_corpus_repo)],
+    active_only: bool = False,
+) -> list[dict]:
+    watches = await repo.list_watches(active_only=active_only)
+    return [w.model_dump(by_alias=True, mode="json") for w in watches]
+
+
+@router.get("/{slug}")
+async def get_watch(
+    slug: str,
+    repo: Annotated[CorpusRepository, Depends(get_corpus_repo)],
+) -> dict:
+    watch = await repo.get_watch_by_slug(slug)
+    if not watch:
+        raise HTTPException(status_code=404, detail="Watch not found")
+    return watch.model_dump(by_alias=True, mode="json")
+
+
+@router.patch("/{slug}")
+async def patch_watch(
+    slug: str,
+    body: WatchPatch,
+    repo: Annotated[CorpusRepository, Depends(get_corpus_repo)],
+) -> dict:
+    updates = body.model_dump(exclude_none=True)
+    if "keywords" in updates:
+        updates["keywords_expanded"] = True
+    updated = await repo.update_watch(slug, updates)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Watch not found")
+    return updated.model_dump(by_alias=True, mode="json")
