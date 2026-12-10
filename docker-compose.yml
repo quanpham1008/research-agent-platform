@@ -6,5 +6,16 @@ services:
     volumes:
       - research_mongo_data:/data/db
 
+  scheduler:
+    build: .
+    command: ["python", "-m", "jobs.scheduler"]
+    env_file:
+      - .env
+    environment:
+      - MONGODB_URI=mongodb://mongo:27017
+    depends_on:
+      - mongo
+    restart: unless-stopped
+
 volumes:
   research_mongo_data:
