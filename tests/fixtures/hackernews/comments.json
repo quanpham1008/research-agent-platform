@@ -1,0 +1,21 @@
+{
+  "hits": [
+    {
+      "objectID": "41002",
+      "story_id": 41001,
+      "story_title": "Why are invoice apps so bloated?",
+      "comment_text": "I just want offline mobile receipt scanning without a subscription.",
+      "author": "solo_dev",
+      "points": 12,
+      "created_at_i": 1765353600
+    },
+    {
+      "objectID": "40999",
+      "story_id": 40900,
+      "comment_text": "Older comment already seen",
+      "author": "old_user",
+      "created_at_i": 1765300000
+    }
+  ],
+  "nbPages": 1
+}

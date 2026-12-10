@@ -1,0 +1,17 @@
+{
+  "total_count": 1,
+  "items": [
+    {
+      "id": 9001,
+      "number": 42,
+      "title": "Mobile sync fails when offline",
+      "body": "When opening the app on a flight, local entries disappear.",
+      "html_url": "https://github.com/acme/tracker/issues/42",
+      "user": {"login": "octocat"},
+      "comments": 7,
+      "reactions": {"total_count": 15},
+      "created_at": "2026-12-09T10:00:00Z",
+      "labels": [{"name": "bug"}]
+    }
+  ]
+}

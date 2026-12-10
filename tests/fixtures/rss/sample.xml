@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Indie Feed</title>
+    <item>
+      <guid>post-1</guid>
+      <title>Struggling with VN e-invoice apps</title>
+      <link>https://blog.example.com/posts/1</link>
+      <description>Accounting apps lack mobile receipt OCR.</description>
+      <author>minh@example.com</author>
+      <pubDate>Wed, 09 Dec 2026 08:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>
