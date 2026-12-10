@@ -109,7 +109,22 @@ class HackerNewsConnector(Connector):
                         error=ConnectorError("BAD_QUERY", False, f"HN HTTP {resp.status_code}"),
                     )
 
-                data = resp.json()
+                try:
+                    data = resp.json()
+                except ValueError as exc:
+                    return ConnectorResult(
+                        items=items,
+                        newest_seen=newest,
+                        quota_used=quota_used,
+                        error=ConnectorError("TRANSIENT", True, f"HN invalid JSON: {exc}"),
+                    )
+                if not isinstance(data, dict):
+                    return ConnectorResult(
+                        items=items,
+                        newest_seen=newest,
+                        quota_used=quota_used,
+                        error=ConnectorError("TRANSIENT", True, "HN unexpected JSON payload"),
+                    )
                 for hit in data.get("hits", []):
                     oid = str(hit.get("objectID") or "")
                     if not oid:

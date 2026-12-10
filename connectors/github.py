@@ -84,6 +84,7 @@ class GitHubIssuesConnector(Connector):
             if close_after:
                 await client.aclose()
 
+        content_type = resp.headers.get("content-type", "")
         if resp.status_code == 401:
             return ConnectorResult(
                 quota_used=1,
@@ -95,6 +96,15 @@ class GitHubIssuesConnector(Connector):
                 return ConnectorResult(
                     quota_used=1,
                     error=ConnectorError("RATE_LIMITED", True, f"GitHub rate limited ({resp.status_code})"),
+                )
+            if (
+                detect_block_page(200, resp.text, content_type)
+                or "text/html" in content_type.lower()
+                or resp.text.lstrip().startswith("<")
+            ):
+                return ConnectorResult(
+                    quota_used=1,
+                    error=ConnectorError("BLOCKED", False, f"GitHub block page ({resp.status_code})"),
                 )
             return ConnectorResult(
                 quota_used=1,
@@ -110,16 +120,34 @@ class GitHubIssuesConnector(Connector):
                 quota_used=1,
                 error=ConnectorError("TRANSIENT", True, f"GitHub server error {resp.status_code}"),
             )
-        if detect_block_page(resp.status_code, resp.text, resp.headers.get("content-type", "")):
+        if detect_block_page(resp.status_code, resp.text, content_type):
             return ConnectorResult(
                 quota_used=1,
                 error=ConnectorError("BLOCKED", False, "GitHub block page"),
+            )
+        if resp.status_code >= 400:
+            return ConnectorResult(
+                quota_used=1,
+                error=ConnectorError("BAD_QUERY", False, f"GitHub HTTP {resp.status_code}"),
+            )
+
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            return ConnectorResult(
+                quota_used=1,
+                error=ConnectorError("TRANSIENT", True, f"GitHub invalid JSON: {exc}"),
+            )
+        if not isinstance(data, dict):
+            return ConnectorResult(
+                quota_used=1,
+                error=ConnectorError("TRANSIENT", True, "GitHub unexpected JSON payload"),
             )
 
         seen = set(query.last_seen_ids)
         items: list[ItemDraft] = []
         newest = query.since
-        for raw in resp.json().get("items", []):
+        for raw in data.get("items", []):
             iid = str(raw.get("id") or "")
             if not iid or iid in seen:
                 continue

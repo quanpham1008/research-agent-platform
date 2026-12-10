@@ -108,3 +108,91 @@ async def test_rss_parses_feed_and_detects_block_page():
     assert blk_res.error is not None
     assert blk_res.error.kind == "BLOCKED"
     assert blk_res.error.retryable is False
+
+
+async def test_github_issues_classifies_4xx_as_bad_query_and_403_html_as_blocked():
+    # 404 -> BAD_QUERY
+    not_found_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(404, json={"message": "Not Found"})
+        )
+    )
+    nf_conn = GitHubIssuesConnector(Settings(_env_file=None), http_client=not_found_client)
+    nf_res = await nf_conn.collect(Query(watch_id="w1", text="sync", lang="en", market="us"), budget=50)
+    await not_found_client.aclose()
+    assert nf_res.error is not None
+    assert nf_res.error.kind == "BAD_QUERY"
+    assert nf_res.error.retryable is False
+
+    # 403 HTML block page without rate-limit markers -> BLOCKED
+    waf_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(
+                403,
+                text="<html><title>Attention Required! | Cloudflare</title></html>",
+                headers={"content-type": "text/html"},
+            )
+        )
+    )
+    waf_conn = GitHubIssuesConnector(Settings(_env_file=None), http_client=waf_client)
+    waf_res = await waf_conn.collect(Query(watch_id="w1", text="sync", lang="en", market="us"), budget=50)
+    await waf_client.aclose()
+    assert waf_res.error is not None
+    assert waf_res.error.kind == "BLOCKED"
+    assert waf_res.error.retryable is False
+
+    # 403 JSON forbidden without rate-limit markers -> AUTH
+    auth_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(
+                403,
+                json={"message": "Resource not accessible by integration"},
+                headers={"content-type": "application/json"},
+            )
+        )
+    )
+    auth_conn = GitHubIssuesConnector(Settings(_env_file=None), http_client=auth_client)
+    auth_res = await auth_conn.collect(Query(watch_id="w1", text="sync", lang="en", market="us"), budget=50)
+    await auth_client.aclose()
+    assert auth_res.error is not None
+    assert auth_res.error.kind == "AUTH"
+    assert auth_res.error.retryable is False
+
+
+async def test_github_and_hackernews_handle_malformed_json_as_transient():
+    gh_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, text="{truncated", headers={"content-type": "application/json"})
+        )
+    )
+    gh_conn = GitHubIssuesConnector(Settings(_env_file=None), http_client=gh_client)
+    gh_res = await gh_conn.collect(Query(watch_id="w1", text="sync", lang="en", market="us"), budget=50)
+    await gh_client.aclose()
+    assert gh_res.error is not None
+    assert gh_res.error.kind == "TRANSIENT"
+    assert gh_res.error.retryable is True
+
+    hn_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, text="not-json", headers={"content-type": "application/json"})
+        )
+    )
+    hn_conn = HackerNewsConnector(Settings(_env_file=None), http_client=hn_client)
+    hn_res = await hn_conn.collect(Query(watch_id="w1", text="invoice", lang="en", market="us"), budget=20)
+    await hn_client.aclose()
+    assert hn_res.error is not None
+    assert hn_res.error.kind == "TRANSIENT"
+    assert hn_res.error.retryable is True
+
+    # Non-dict JSON payload -> TRANSIENT
+    hn_list_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json=["unexpected"], headers={"content-type": "application/json"})
+        )
+    )
+    hn_list_conn = HackerNewsConnector(Settings(_env_file=None), http_client=hn_list_client)
+    hn_list_res = await hn_list_conn.collect(Query(watch_id="w1", text="invoice", lang="en", market="us"), budget=20)
+    await hn_list_client.aclose()
+    assert hn_list_res.error is not None
+    assert hn_list_res.error.kind == "TRANSIENT"
+    assert hn_list_res.error.retryable is True
