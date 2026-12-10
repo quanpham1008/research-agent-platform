@@ -16,6 +16,13 @@ logger = logging.getLogger(__name__)
 GITHUB_ISSUES_SEARCH = "https://api.github.com/search/issues"
 
 
+def build_issue_query(query: str) -> str:
+    """GitHub issue search rejects queries without an is:issue / is:pull-request qualifier."""
+    if "is:issue" in query or "is:pull-request" in query or "is:pr" in query:
+        return query
+    return f"{query} is:issue"
+
+
 async def search_github_issues(
     query: str,
     settings: Settings,
@@ -40,7 +47,7 @@ async def search_github_issues(
     async with httpx.AsyncClient(timeout=30.0) as client:
         r = await client.get(
             GITHUB_ISSUES_SEARCH,
-            params={"q": query, "per_page": per_page},
+            params={"q": build_issue_query(query), "per_page": per_page},
             headers=headers,
         )
         if r.status_code == 403:

@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
+    from openai import AsyncOpenAI
+
     from app.config.settings import Settings
 
 
@@ -28,16 +30,29 @@ async def embed_texts(
     settings: Settings,
     *,
     use_api: bool = True,
+    client: AsyncOpenAI | None = None,
 ) -> list[list[float]]:
     if not texts:
         return []
     if use_api and settings.llm_enabled and settings.ai_gateway_embedding_model:
-        from pipelines.llm_utils import build_gateway_client
+        import openai
 
-        client = build_gateway_client(settings)
-        resp = await client.embeddings.create(
-            model=settings.ai_gateway_embedding_model,
-            input=texts,
-        )
-        return [d.embedding for d in resp.data]
+        from pipelines.llm_utils import LLMRateLimited, build_gateway_client
+
+        client = client or build_gateway_client(settings)
+        size = max(1, settings.ai_gateway_embedding_batch_size)
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), size):
+            try:
+                resp = await client.embeddings.create(
+                    model=settings.ai_gateway_embedding_model,
+                    input=texts[start : start + size],
+                    dimensions=settings.ai_gateway_embedding_dimensions,
+                )
+            except openai.APIError as e:
+                raise LLMRateLimited(
+                    f"gateway embedding call failed: {type(e).__name__}: {e}"
+                ) from e
+            vectors.extend(d.embedding for d in sorted(resp.data, key=lambda d: d.index))
+        return vectors
     return [deterministic_embedding(t) for t in texts]

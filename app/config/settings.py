@@ -26,9 +26,16 @@ class Settings(BaseSettings):
     ai_gateway_model: str = Field(default="enterprise-smart", alias="AI_GATEWAY_MODEL")
     # Extraction calls: pin one backend so outputs stay comparable across runs.
     ai_gateway_extract_model: str = Field(default="gemini", alias="AI_GATEWAY_EXTRACT_MODEL")
-    # Unset -> deterministic offline embeddings (gateway exposes no embedding model yet).
+    # Unset -> deterministic offline embeddings.
     ai_gateway_embedding_model: str | None = Field(
         default=None, alias="AI_GATEWAY_EMBEDDING_MODEL"
+    )
+    # Pick once: vectors of different dimensions must never be mixed in storage.
+    ai_gateway_embedding_dimensions: int = Field(
+        default=768, alias="AI_GATEWAY_EMBEDDING_DIMENSIONS"
+    )
+    ai_gateway_embedding_batch_size: int = Field(
+        default=100, alias="AI_GATEWAY_EMBEDDING_BATCH_SIZE"
     )
     ai_gateway_timeout_seconds: float = Field(default=120.0, alias="AI_GATEWAY_TIMEOUT_SECONDS")
     openai_max_tokens_report: int = Field(default=4096, alias="OPENAI_MAX_TOKENS_REPORT")
