@@ -1,0 +1,17 @@
+{
+  "resultCount": 1,
+  "results": [
+    {
+      "trackId": 555123,
+      "trackName": "Pocket Budget",
+      "trackViewUrl": "https://apps.apple.com/vn/app/pocket-budget/id555123",
+      "description": "Simple expense tracker",
+      "sellerName": "Acme Co",
+      "price": 0.0,
+      "currency": "VND",
+      "averageUserRating": 3.4,
+      "userRatingCount": 210,
+      "currentVersionReleaseDate": "2025-02-01T00:00:00Z"
+    }
+  ]
+}

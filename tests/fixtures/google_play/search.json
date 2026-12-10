@@ -1,0 +1,12 @@
+[
+  {
+    "appId": "com.acme.budget",
+    "title": "Budget Mate",
+    "description": "Track expenses daily",
+    "developer": "Acme",
+    "score": 3.8,
+    "installs": "100,000+",
+    "free": true,
+    "price": 0
+  }
+]

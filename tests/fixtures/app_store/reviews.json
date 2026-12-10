@@ -1,0 +1,15 @@
+{
+  "feed": {
+    "entry": [
+      {
+        "id": {"label": "rev-1"},
+        "author": {"name": {"label": "nguyen_a"}},
+        "im:rating": {"label": "2"},
+        "title": {"label": "Hay bị mất dữ liệu"},
+        "content": {"label": "Cứ cập nhật là mất hết giao dịch tháng trước."},
+        "updated": {"label": "2026-12-09T09:00:00-07:00"},
+        "link": {"attributes": {"href": "https://itunes.apple.com/vn/review?id=555123"}}
+      }
+    ]
+  }
+}
