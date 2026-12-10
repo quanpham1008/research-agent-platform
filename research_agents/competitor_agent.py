@@ -6,7 +6,7 @@ import json
 
 from app.config.settings import Settings
 from persistence.models.documents import CompetitorDoc, OpportunityDoc
-from pipelines.llm_utils import RunBudget, chat_json
+from pipelines.llm_utils import LLMRateLimited, RunBudget, chat_json
 from services.github_client import search_github_repos
 from services.web_search_client import web_search
 
@@ -56,7 +56,7 @@ async def build_competitors_for_opportunity(
             )
         )
 
-    if settings.openai_api_key and competitors and budget:
+    if settings.llm_enabled and competitors and budget:
         try:
             payload = {
                 "opportunity": opp.title,
@@ -94,6 +94,8 @@ async def build_competitors_for_opportunity(
                 ps = a.get("pricing_signal")
                 if isinstance(ps, str):
                     c.pricing_signal = ps[:200]
+        except LLMRateLimited:
+            raise
         except Exception:
             pass
 

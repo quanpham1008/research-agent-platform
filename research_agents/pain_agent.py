@@ -15,7 +15,7 @@ async def extract_pains_from_text(
 ) -> list[str]:
     if not text.strip():
         return []
-    if settings.openai_api_key:
+    if settings.llm_enabled:
         data = await chat_json(
             settings,
             [

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from app.config.settings import Settings
 from persistence.models.documents import InsightDoc
-from pipelines.llm_utils import RunBudget, chat_json
+from pipelines.llm_utils import LLMRateLimited, RunBudget, chat_json
 
 
 async def refine_insight_title(
@@ -12,7 +12,7 @@ async def refine_insight_title(
     settings: Settings,
     budget: RunBudget | None,
 ) -> InsightDoc:
-    if not settings.openai_api_key:
+    if not settings.llm_enabled:
         return insight
     try:
         data = await chat_json(
@@ -36,6 +36,8 @@ async def refine_insight_title(
             insight.title = t.strip()[:200]
         if isinstance(s, str) and s.strip():
             insight.summary = s.strip()
+    except LLMRateLimited:
+        raise
     except Exception:
         pass
     return insight

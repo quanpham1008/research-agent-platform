@@ -17,11 +17,20 @@ class Settings(BaseSettings):
     mongodb_uri: str = Field(default="mongodb://localhost:27017", alias="MONGODB_URI")
     mongodb_db: str = Field(default="research_agent", alias="MONGODB_DB")
 
-    openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
-    openai_model: str = Field(default="gpt-4o-mini", alias="OPENAI_MODEL")
-    openai_embedding_model: str = Field(
-        default="text-embedding-3-small", alias="OPENAI_EMBEDDING_MODEL"
+    # OpenAI-compatible AI gateway (LiteLLM). All LLM calls go through it.
+    ai_gateway_base_url: str = Field(
+        default="https://ai-gateway.noxalpha.com/v1", alias="AI_GATEWAY_BASE_URL"
     )
+    ai_gateway_api_key: str | None = Field(default=None, alias="AI_GATEWAY_API_KEY")
+    # Agents (planner, feasibility, report, verifier): failover tier is fine here.
+    ai_gateway_model: str = Field(default="enterprise-smart", alias="AI_GATEWAY_MODEL")
+    # Extraction calls: pin one backend so outputs stay comparable across runs.
+    ai_gateway_extract_model: str = Field(default="gemini", alias="AI_GATEWAY_EXTRACT_MODEL")
+    # Unset -> deterministic offline embeddings (gateway exposes no embedding model yet).
+    ai_gateway_embedding_model: str | None = Field(
+        default=None, alias="AI_GATEWAY_EMBEDDING_MODEL"
+    )
+    ai_gateway_timeout_seconds: float = Field(default=120.0, alias="AI_GATEWAY_TIMEOUT_SECONDS")
     openai_max_tokens_report: int = Field(default=4096, alias="OPENAI_MAX_TOKENS_REPORT")
     openai_max_tokens_extract: int = Field(default=1024, alias="OPENAI_MAX_TOKENS_EXTRACT")
 
@@ -48,6 +57,10 @@ class Settings(BaseSettings):
 
     # Simple in-process cache TTL for HTTP responses (seconds)
     http_cache_ttl_seconds: int = Field(default=3600, alias="HTTP_CACHE_TTL_SECONDS")
+
+    @property
+    def llm_enabled(self) -> bool:
+        return bool(self.ai_gateway_api_key)
 
 
 @lru_cache

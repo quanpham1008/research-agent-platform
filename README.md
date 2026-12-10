@@ -13,7 +13,9 @@ cp .env.example .env
 docker compose up -d
 ```
 
-Required: MongoDB reachable at `MONGODB_URI`. Optional: `OPENAI_API_KEY` for LLM steps (planner, extraction, report, verifier). Without it, the pipeline uses heuristics and fixture text so runs still complete.
+Required: MongoDB reachable at `MONGODB_URI`. Optional: `AI_GATEWAY_API_KEY` (plus `AI_GATEWAY_BASE_URL`) for LLM steps (planner, extraction, report, verifier); all LLM calls go through the OpenAI-compatible AI gateway. Without it, the pipeline uses heuristics and fixture text so runs still complete.
+
+If the gateway cannot answer (HTTP error, timeout, gateway closed) or the per-run LLM budget is used up, the run ends with status `rate_limited` instead of `failed`, and `GET /api/runs/{run_id}/report` returns HTTP 429. Start a new run when the gateway is open.
 
 ## Run API
 

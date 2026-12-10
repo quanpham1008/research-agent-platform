@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from agents import Agent, Runner
+from agents import Agent
 
 from app.config.settings import Settings
-from pipelines.llm_utils import RunBudget
+from pipelines.llm_utils import RunBudget, gateway_model, run_agent
 
 
 def build_report_agent(settings: Settings) -> Agent:
     return Agent(
         name="ResearchReportWriter",
-        model=settings.openai_model,
+        model=gateway_model(settings),
         instructions=(
             "Write a professional markdown research report with sections: "
             "## Executive Summary, ## Top Pain Themes, ## Opportunities (with scores), "
@@ -26,14 +26,14 @@ async def run_report_writer(
     settings: Settings,
     budget: RunBudget | None,
 ) -> str:
-    if not settings.openai_api_key:
+    if not settings.llm_enabled:
         return (
             "# Research report (offline)\n\n"
             + context_blob[:12000]
-            + "\n\n_Enable OPENAI_API_KEY for LLM-formatted report._"
+            + "\n\n_Set AI_GATEWAY_API_KEY for an LLM-formatted report._"
         )
     agent = build_report_agent(settings)
-    result = await Runner.run(
+    result = await run_agent(
         agent,
         f"Compile the following structured research into the final report:\n\n{context_blob[:24000]}",
     )

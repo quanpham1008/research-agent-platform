@@ -1,4 +1,4 @@
-"""Embedding helpers: OpenAI API or deterministic fallback for tests."""
+"""Embedding helpers: AI gateway (if an embedding model is set) or deterministic fallback."""
 
 from __future__ import annotations
 
@@ -31,12 +31,12 @@ async def embed_texts(
 ) -> list[list[float]]:
     if not texts:
         return []
-    if use_api and settings.openai_api_key:
-        from openai import AsyncOpenAI
+    if use_api and settings.llm_enabled and settings.ai_gateway_embedding_model:
+        from pipelines.llm_utils import build_gateway_client
 
-        client = AsyncOpenAI(api_key=settings.openai_api_key)
+        client = build_gateway_client(settings)
         resp = await client.embeddings.create(
-            model=settings.openai_embedding_model,
+            model=settings.ai_gateway_embedding_model,
             input=texts,
         )
         return [d.embedding for d in resp.data]

@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from agents import Agent, Runner
+from agents import Agent
 
 from app.config.settings import Settings
-from pipelines.llm_utils import RunBudget, parse_json_object
+from pipelines.llm_utils import RunBudget, gateway_model, parse_json_object, run_agent
 
 
 def build_planner_agent(settings: Settings) -> Agent:
     return Agent(
         name="ResearchPlanner",
-        model=settings.openai_model,
+        model=gateway_model(settings),
         instructions=(
             "You are a market research planner. Given a user brief, output ONLY a JSON object with keys: "
             "search_queries (array of 3-6 strings for forum/search), "
@@ -30,16 +30,16 @@ async def run_planner(
     settings: Settings,
     budget: RunBudget | None,
 ) -> dict[str, Any]:
-    if not settings.openai_api_key:
+    if not settings.llm_enabled:
         return {
             "search_queries": [user_brief[:200]],
             "subreddits": [],
             "github_queries": [user_brief.split()[0] if user_brief else "saas"],
-            "focus_notes": "Offline planner (no OPENAI_API_KEY).",
+            "focus_notes": "Offline planner (no AI_GATEWAY_API_KEY).",
         }
 
     agent = build_planner_agent(settings)
-    result = await Runner.run(
+    result = await run_agent(
         agent,
         f"User research brief:\n{user_brief}\n\nRespond with JSON only.",
     )

@@ -14,6 +14,7 @@ class RunStatus(str, Enum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+    RATE_LIMITED = "rate_limited"  # 429: LLM gateway unavailable/budget hit; retry later
 
 
 class ResearchRunDoc(BaseModel):

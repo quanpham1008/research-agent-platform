@@ -80,6 +80,8 @@ async def get_report(
     run = await repo.get_run(run_id)
     if not run:
         raise HTTPException(status_code=404, detail="Run not found")
+    if run.status == RunStatus.RATE_LIMITED:
+        raise HTTPException(status_code=429, detail=run.error or "Rate limited; retry later")
     report = await repo.get_report(run_id)
     if not report:
         raise HTTPException(status_code=404, detail="Report not ready")

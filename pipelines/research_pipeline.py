@@ -29,7 +29,7 @@ from persistence.models.documents import (
 )
 from persistence.mongo import ensure_indexes, get_db
 from persistence.repositories import ResearchRepository
-from pipelines.llm_utils import RunBudget
+from pipelines.llm_utils import LLMRateLimited, RunBudget
 from services.github_client import search_github_repos
 from services.github_issues import search_github_issues
 from services.hn_client import search_hn
@@ -125,7 +125,7 @@ async def execute_research_run(run_id: str, settings: Settings | None = None) ->
         emb = await embed_texts(
             [p.normalized_text or p.text for p in pains],
             settings,
-            use_api=bool(settings.openai_api_key),
+            use_api=settings.llm_enabled,
         )
 
         draft_insights = cluster_pains_to_insights(run_id, pains, emb)
@@ -213,8 +213,18 @@ async def execute_research_run(run_id: str, settings: Settings | None = None) ->
         await repo.update_run(run_id, status=RunStatus.COMPLETED)
         logger.info("Run %s completed", run_id)
     except Exception as e:
-        logger.exception("Run %s failed", run_id)
-        await repo.update_run(run_id, status=RunStatus.FAILED, error=str(e))
+        status, error = status_for_exception(e)
+        if status is RunStatus.RATE_LIMITED:
+            logger.warning("Run %s rate limited: %s", run_id, e)
+        else:
+            logger.exception("Run %s failed", run_id)
+        await repo.update_run(run_id, status=status, error=error)
+
+
+def status_for_exception(exc: Exception) -> tuple[RunStatus, str]:
+    if isinstance(exc, LLMRateLimited):
+        return RunStatus.RATE_LIMITED, f"429: {exc}"
+    return RunStatus.FAILED, str(exc)
 
 
 def _brief_from_run(run: ResearchRunDoc) -> str:

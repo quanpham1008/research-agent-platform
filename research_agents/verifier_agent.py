@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from agents import Agent, Runner
+from agents import Agent
 
 from app.config.settings import Settings
-from pipelines.llm_utils import RunBudget
+from pipelines.llm_utils import RunBudget, gateway_model, run_agent
 
 
 def build_verifier_agent(settings: Settings) -> Agent:
     return Agent(
         name="Verifier",
-        model=settings.openai_model,
+        model=gateway_model(settings),
         instructions=(
             "Review the report for internal consistency, missing citations for factual claims, "
             "and overstated conclusions. Output a short markdown section "
@@ -25,10 +25,10 @@ async def run_verifier(
     settings: Settings,
     budget: RunBudget | None,
 ) -> str:
-    if not settings.openai_api_key:
+    if not settings.llm_enabled:
         return "## Verification notes\n\n- Offline mode: manual review recommended."
     agent = build_verifier_agent(settings)
-    result = await Runner.run(
+    result = await run_agent(
         agent,
         f"Draft report:\n\n{draft_report[:16000]}",
     )
