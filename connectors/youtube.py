@@ -75,8 +75,8 @@ def _parse_json_dict(
     return data, None
 
 
-def _classify_search_http_error(resp: httpx.Response) -> ConnectorError:
-    """Map non-200 YouTube search.list responses to ConnectorError."""
+def _classify_http_error(resp: httpx.Response, *, source: str) -> ConnectorError:
+    """Map non-200 YouTube API responses to ConnectorError."""
     reason = _error_reason(resp)
     if reason in ("quotaExceeded", "dailyLimitExceeded"):
         return ConnectorError("QUOTA_EXHAUSTED", False, f"YouTube {reason}")
@@ -87,7 +87,7 @@ def _classify_search_http_error(resp: httpx.Response) -> ConnectorError:
             or "text/html" in content_type.lower()
             or resp.text.lstrip().startswith("<")
         ):
-            return ConnectorError("BLOCKED", False, "YouTube search blocked (403)")
+            return ConnectorError("BLOCKED", False, f"YouTube {source} blocked (403)")
         return ConnectorError("AUTH", False, f"YouTube auth error ({reason or resp.status_code})")
     if resp.status_code == 429:
         return ConnectorError("RATE_LIMITED", True, "YouTube 429")
@@ -121,13 +121,8 @@ class YouTubeConnector(Connector):
                 error=ConnectorError("AUTH", False, "YOUTUBE_API_KEY not configured")
             )
         if budget < SEARCH_UNIT_COST:
-            return ConnectorResult(
-                error=ConnectorError(
-                    "QUOTA_EXHAUSTED",
-                    False,
-                    f"Budget {budget} < {SEARCH_UNIT_COST} required for search.list",
-                )
-            )
+            # Local per-watch budget cannot afford search.list; skip without marking period exhausted.
+            return ConnectorResult(items=[], quota_used=0, error=None)
 
         since = _as_utc(query.since)
         params: dict[str, str | int] = {
@@ -165,7 +160,7 @@ class YouTubeConnector(Connector):
             if resp.status_code != 200:
                 return ConnectorResult(
                     quota_used=quota_used,
-                    error=_classify_search_http_error(resp),
+                    error=_classify_http_error(resp, source="search"),
                 )
 
             if detect_block_page(resp.status_code, resp.text, resp.headers.get("content-type", "")):
@@ -178,7 +173,7 @@ class YouTubeConnector(Connector):
             if json_err is not None or data is None:
                 return ConnectorResult(quota_used=quota_used, error=json_err)
 
-            next_token = data.get("nextPageToken")
+            # Incremental polling uses publishedAfter (order="date"); do not persist nextPageToken.
             video_ids: list[str] = []
             raw_items = data.get("items")
             for raw in raw_items if isinstance(raw_items, list) else []:
@@ -227,25 +222,20 @@ class YouTubeConnector(Connector):
                 except httpx.HTTPError as exc:
                     return ConnectorResult(
                         items=items,
-                        next_page_token=next_token,
                         newest_seen=newest,
                         quota_used=quota_used,
                         error=ConnectorError("TRANSIENT", True, f"YouTube comments error: {exc}"),
                     )
-                if c_resp.status_code == 403:
-                    reason = _error_reason(c_resp)
-                    if reason == "commentsDisabled":
+                if c_resp.status_code != 200:
+                    if c_resp.status_code == 403 and _error_reason(c_resp) == "commentsDisabled":
                         continue
-                    if reason in ("quotaExceeded", "dailyLimitExceeded"):
+                    if c_resp.status_code in (401, 403, 429) or c_resp.status_code >= 500:
                         return ConnectorResult(
                             items=items,
-                            next_page_token=next_token,
                             newest_seen=newest,
                             quota_used=quota_used,
-                            error=ConnectorError("QUOTA_EXHAUSTED", False, f"YouTube {reason}"),
+                            error=_classify_http_error(c_resp, source="comments"),
                         )
-                    continue
-                if c_resp.status_code != 200:
                     continue
 
                 if detect_block_page(
@@ -253,7 +243,6 @@ class YouTubeConnector(Connector):
                 ):
                     return ConnectorResult(
                         items=items,
-                        next_page_token=next_token,
                         newest_seen=newest,
                         quota_used=quota_used,
                         error=ConnectorError("BLOCKED", False, "YouTube comments blocked"),
@@ -263,7 +252,6 @@ class YouTubeConnector(Connector):
                 if c_err is not None or c_data is None:
                     return ConnectorResult(
                         items=items,
-                        next_page_token=next_token,
                         newest_seen=newest,
                         quota_used=quota_used,
                         error=c_err,
@@ -310,7 +298,6 @@ class YouTubeConnector(Connector):
 
         return ConnectorResult(
             items=items,
-            next_page_token=next_token,
             newest_seen=newest,
             quota_used=quota_used,
         )

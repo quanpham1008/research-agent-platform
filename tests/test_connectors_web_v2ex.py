@@ -348,3 +348,119 @@ async def test_web_robots_disallow_jina_block_and_v2ex_loop_budget_cap():
     assert len(res_b1.items) == 1
     assert not any("replies/show.json" in u for u in seen_urls)
 
+
+async def test_web_search_respects_max_budget_and_v2ex_respects_web_budget_and_exhaustion():
+    called_urls: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        called_urls.append(url)
+        if "api.firecrawl.dev/v1/search" in url:
+            return httpx.Response(200, json={"data": []})
+        if "google.serper.dev" in url:
+            return httpx.Response(402, json={"error": "quota exceeded"})
+        return httpx.Response(404)
+
+    # Firecrawl costs 2; with max_budget=1 it must be skipped and fallback serper (cost 1) is called
+    settings = Settings(
+        _env_file=None,
+        WEB_SEARCH_PROVIDERS="firecrawl,serper",
+        FIRECRAWL_API_KEY="fc-test",
+        SERPER_API_KEY="serper-test",
+    )
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    providers = WebProviderClient(settings, http_client=client)
+    sr = await providers.search("test", max_budget=1)
+    assert not any("firecrawl" in u for u in called_urls)
+    assert any("serper" in u for u in called_urls)
+    assert sr.quota_used == 1
+    assert sr.error is not None
+    assert sr.error.kind == "QUOTA_EXHAUSTED"
+
+    # WebConnector with only firecrawl configured and budget=1 skips search cleanly without exceeding budget
+    called_urls.clear()
+    fc_only = Settings(
+        _env_file=None,
+        WEB_SEARCH_PROVIDERS="firecrawl",
+        FIRECRAWL_API_KEY="fc-test",
+    )
+    web_res = await WebConnector(
+        fc_only, providers=WebProviderClient(fc_only, http_client=client)
+    ).collect(Query(watch_id="w1", text="budget", lang="en", market="us"), budget=1)
+    assert called_urls == []
+    assert web_res.error is None
+    assert web_res.quota_used == 0
+    assert web_res.items == []
+
+    # V2exConnector with get_web_budget=0 skips paid search immediately
+    async def zero_web_budget() -> int:
+        return 0
+
+    exhausted_calls = 0
+
+    async def mark_web_exhausted() -> None:
+        nonlocal exhausted_calls
+        exhausted_calls += 1
+
+    v2ex_zero = await V2exConnector(
+        settings,
+        providers=providers,
+        http_client=client,
+        get_web_budget=zero_web_budget,
+        on_web_exhausted=mark_web_exhausted,
+    ).collect(Query(watch_id="w1", text="记账", lang="zh", market="cn"), budget=10)
+    assert called_urls == []
+    assert v2ex_zero.items == []
+    assert v2ex_zero.quota_used == 0
+    assert v2ex_zero.error is None
+    assert exhausted_calls == 0
+
+    # V2exConnector with get_web_budget=1 skips firecrawl (cost 2), hits serper 402 -> calls on_web_exhausted
+    async def one_web_budget() -> int:
+        return 1
+
+    v2ex_exh = await V2exConnector(
+        settings,
+        providers=providers,
+        http_client=client,
+        get_web_budget=one_web_budget,
+        on_web_exhausted=mark_web_exhausted,
+    ).collect(Query(watch_id="w1", text="记账", lang="zh", market="cn"), budget=10)
+    await client.aclose()
+    assert not any("firecrawl" in u for u in called_urls)
+    assert exhausted_calls == 1
+    assert v2ex_exh.quota_used == 0
+    assert v2ex_exh.error is not None
+    assert v2ex_exh.error.kind == "QUOTA_EXHAUSTED"
+
+
+async def test_robots_403_redirect_and_jina_5xx_classification():
+    def handler(req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        if url == "https://forbidden.example/robots.txt":
+            return httpx.Response(403, text="Forbidden")
+        if url == "https://redir.example/robots.txt":
+            return httpx.Response(301, headers={"Location": "https://cdn.example/robots-disallow.txt"})
+        if url == "https://cdn.example/robots-disallow.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /\n")
+        if url == "https://ok.example/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        if url == "https://r.jina.ai/https://ok.example/post":
+            return httpx.Response(503, text="Service Unavailable")
+        return httpx.Response(404)
+
+    settings = Settings(_env_file=None, WEB_SEARCH_PROVIDERS="serper", SERPER_API_KEY="serper-test")
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    providers = WebProviderClient(settings, http_client=client)
+
+    res_403 = await providers.scrape_page("https://forbidden.example/page")
+    res_redir = await providers.scrape_page("https://redir.example/page")
+    res_jina_503 = await providers.scrape_page("https://ok.example/post")
+    await client.aclose()
+
+    assert res_403.error is not None and res_403.error.kind == "BLOCKED"
+    assert res_redir.error is not None and res_redir.error.kind == "BLOCKED"
+    assert res_jina_503.error is not None
+    assert res_jina_503.error.kind == "TRANSIENT"
+    assert res_jina_503.error.retryable is True
+

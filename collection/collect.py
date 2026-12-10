@@ -111,6 +111,13 @@ async def _run_connector_queries(
             err = res.error
             stats.errors.append(f"{err.kind}: {err.message}")
             if err.kind == "QUOTA_EXHAUSTED":
+                if connector.quota.limit is None:
+                    # Unbounded connector (e.g. v2ex delegating to web): stop remaining queries without locking out itself.
+                    break
+                if res.quota_used <= 0:
+                    # Local per-watch budget was insufficient; skip this watch without marking period exhausted.
+                    remaining_budget_by_watch[watch_id] = 0
+                    continue
                 await ledger.mark_exhausted(connector.name, connector.quota, now=now_fn())
                 break
             if err.kind == "AUTH":
@@ -196,12 +203,14 @@ async def run_collect(
 
     try:
         salt = require_salt(settings.author_hash_salt)
-        if watch_slug:
+        if watch_slug is not None:
             w = await repo.get_watch_by_slug(watch_slug)
-            watches = [w] if w else []
+            if w is None:
+                raise LookupError(f"Watch not found: {watch_slug}")
+            watches = [w]
         else:
             watches = await repo.list_watches(active_only=True)
-    except ConfigurationError as exc:
+    except (ConfigurationError, LookupError) as exc:
         finished_at = now_fn()
         await repo.finish_job_run(
             job_id, status="failed", stats={}, error=str(exc), finished_at=finished_at
@@ -222,8 +231,10 @@ async def run_collect(
         return job_doc
 
     ledger = QuotaLedger(repo, settings)
-    reg = registry or build_default_registry(settings, quota_ledger=ledger)
     active_count = max(1, len(watches))
+    reg = registry or build_default_registry(
+        settings, quota_ledger=ledger, active_watch_count=active_count
+    )
 
     by_connector: dict[str, list[PlannedQuery]] = {}
     for watch in watches:
@@ -262,7 +273,7 @@ async def run_collect(
         )
         for (conn_name, _), outcome in zip(tasks, results):
             if isinstance(outcome, Exception):
-                logger.exception("Connector %s raised unexpectedly", conn_name)
+                logger.error("Connector %s raised unexpectedly", conn_name, exc_info=outcome)
                 stats_by_conn[conn_name] = ConnectorRunStats(
                     errors=[f"UNEXPECTED: {outcome}"]
                 )

@@ -35,7 +35,7 @@ async def test_youtube_collects_videos_and_comments_within_budget():
     assert res.quota_used == 101
     assert seen_params[0]["relevanceLanguage"] == "vi"
     assert seen_params[0]["regionCode"] == "VN"
-    assert res.next_page_token == "CAUQAA"
+    assert res.next_page_token is None
     assert len(res.items) == 2
     comment = next(i for i in res.items if i.kind == "comment")
     assert comment.parent_id == "vid_001"
@@ -45,14 +45,14 @@ async def test_youtube_collects_videos_and_comments_within_budget():
 async def test_youtube_stops_before_exceeding_budget_and_classifies_quota_exceeded():
     settings = Settings(_env_file=None, YOUTUBE_API_KEY="yt-secret")
     conn = YouTubeConnector(settings)
-    # Budget < 100 cannot even pay for search.list
+    # Budget < 100 cannot pay for search.list -> cleanly skips without error or false lockout
     res_low = await conn.collect(
         Query(watch_id="w1", text="budget", lang="en", market="us"),
         budget=50,
     )
+    assert res_low.items == []
     assert res_low.quota_used == 0
-    assert res_low.error is not None
-    assert res_low.error.kind == "QUOTA_EXHAUSTED"
+    assert res_low.error is None
 
     # 403 quotaExceeded from Google -> QUOTA_EXHAUSTED
     err_body = {"error": {"errors": [{"reason": "quotaExceeded"}], "message": "Quota exceeded"}}
@@ -218,3 +218,55 @@ async def test_youtube_missing_key_and_comments_disabled():
     assert res.quota_used == 101
     assert len(res.items) == 1
     assert res.items[0].kind == "video"
+
+
+async def test_youtube_comments_classifies_429_401_and_403_html_block_page():
+    search_json = (FIXTURES / "youtube/search.json").read_text()
+    settings = Settings(_env_file=None, YOUTUBE_API_KEY="yt-secret")
+
+    async def _run_comment_status(resp: httpx.Response):
+        def handler(req: httpx.Request) -> httpx.Response:
+            if "/search" in str(req.url):
+                return httpx.Response(200, text=search_json, headers={"content-type": "application/json"})
+            return resp
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        res = await YouTubeConnector(settings, http_client=client).collect(
+            Query(watch_id="w1", text="budget", lang="en", market="us"),
+            budget=200,
+        )
+        await client.aclose()
+        return res
+
+    res_429 = await _run_comment_status(httpx.Response(429, json={"error": {"message": "rate limit"}}))
+    assert res_429.quota_used == 101
+    assert len(res_429.items) == 1
+    assert res_429.error is not None
+    assert res_429.error.kind == "RATE_LIMITED"
+    assert res_429.error.retryable is True
+
+    res_401 = await _run_comment_status(httpx.Response(401, json={"error": {"message": "invalid key"}}))
+    assert res_401.quota_used == 101
+    assert res_401.error is not None
+    assert res_401.error.kind == "AUTH"
+    assert res_401.error.retryable is False
+
+    res_403_html = await _run_comment_status(
+        httpx.Response(
+            403,
+            text="<html><body>Access denied by proxy</body></html>",
+            headers={"content-type": "text/html"},
+        )
+    )
+    assert res_403_html.quota_used == 101
+    assert res_403_html.error is not None
+    assert res_403_html.error.kind == "BLOCKED"
+    assert res_403_html.error.retryable is False
+
+    res_403_auth = await _run_comment_status(
+        httpx.Response(403, json={"error": {"errors": [{"reason": "forbidden"}]}})
+    )
+    assert res_403_auth.quota_used == 101
+    assert res_403_auth.error is not None
+    assert res_403_auth.error.kind == "AUTH"
+    assert res_403_auth.error.retryable is False

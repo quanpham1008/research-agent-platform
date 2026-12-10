@@ -60,6 +60,7 @@ def build_default_registry(
     settings: Settings,
     *,
     quota_ledger: object | None = None,
+    active_watch_count: int = 1,
 ) -> ConnectorRegistry:
     """Build registry populated with all Wave-1 connectors that pass key & risk checks."""
     from connectors.app_store import AppStoreConnector
@@ -80,12 +81,31 @@ def build_default_registry(
         if quota_ledger is not None:
             await quota_ledger.record("web", web_conn.quota, units=units, calls=1)  # type: ignore[attr-defined]
 
+    async def _mark_web_exhausted() -> None:
+        if quota_ledger is not None:
+            await quota_ledger.mark_exhausted("web", web_conn.quota)  # type: ignore[attr-defined]
+
+    async def _get_web_budget() -> int:
+        if quota_ledger is None:
+            return settings.max_items_per_connector_run
+        return await quota_ledger.budget_for(  # type: ignore[attr-defined]
+            "web", web_conn.quota, active_watch_count=active_watch_count
+        )
+
+    v2ex_conn = V2exConnector(
+        settings,
+        providers=providers,
+        on_web_quota=_charge_web_quota if quota_ledger is not None else None,
+        on_web_exhausted=_mark_web_exhausted if quota_ledger is not None else None,
+        get_web_budget=_get_web_budget if quota_ledger is not None else None,
+    )
+
     for conn in (
         AppStoreConnector(settings),
         GooglePlayConnector(settings),
         YouTubeConnector(settings),
         web_conn,
-        V2exConnector(settings, providers=providers, on_web_quota=_charge_web_quota),
+        v2ex_conn,
         HackerNewsConnector(settings),
         GitHubIssuesConnector(settings),
         RssConnector(settings),

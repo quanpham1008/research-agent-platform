@@ -350,3 +350,162 @@ async def test_collect_allocates_per_watch_budget_and_item_cap_across_multiple_w
     ]
     assert job.stats["c1"].fetched == 3
     assert job.stats["c1"].quota_used == 6
+
+
+async def test_collect_unknown_watch_slug_marks_job_failed(mongo_db):
+    settings = Settings(_env_file=None, AUTHOR_HASH_SALT="salt-abc")
+    job = await run_collect(
+        settings, mongo_db, watch_slug="missing-watch", sleep_fn=_noop_sleep
+    )
+    assert job.status == "failed"
+    assert job.error and "missing-watch" in job.error
+
+
+async def test_collect_upstream_quota_exhausted_marks_exhausted_and_stops_queries(mongo_db):
+    repo = CorpusRepository(mongo_db)
+    await repo.create_watch(
+        WatchDoc(
+            slug="w1",
+            name="Watch 1",
+            markets=["us"],
+            keywords=WatchKeywords(en=["kw1", "kw2"]),
+            sources=["c1"],
+        )
+    )
+    await repo.create_watch(
+        WatchDoc(
+            slug="w2",
+            name="Watch 2",
+            markets=["us"],
+            keywords=WatchKeywords(en=["kw3"]),
+            sources=["c1"],
+        )
+    )
+
+    # 1. Upstream QUOTA_EXHAUSTED (quota_used > 0) marks period exhausted and stops remaining queries
+    settings = Settings(_env_file=None, AUTHOR_HASH_SALT="salt-abc")
+    reg = ConnectorRegistry(settings)
+    conn = _ScriptedConnector(
+        "c1",
+        [
+            ConnectorResult(
+                quota_used=100,
+                error=ConnectorError("QUOTA_EXHAUSTED", False, "upstream quotaExceeded"),
+            ),
+            ConnectorResult(quota_used=100),
+            ConnectorResult(quota_used=100),
+        ],
+    )
+    reg.register(conn)
+
+    now = datetime(2026, 12, 10, 7, 0, tzinfo=timezone.utc)
+    job = await run_collect(
+        settings, mongo_db, registry=reg, sleep_fn=_noop_sleep, now_fn=lambda: now
+    )
+    assert job.status == "partial"
+    assert len(conn.calls) == 1
+    q_doc = await repo.get_quota_usage("c1", "2026-12-10")
+    assert q_doc is not None
+    assert q_doc.exhausted is True
+
+    # 2. Local QUOTA_EXHAUSTED (quota_used == 0) does NOT mark exhausted and skips only that watch
+    reg2 = ConnectorRegistry(settings)
+    conn2 = _ScriptedConnector(
+        "c2",
+        [
+            ConnectorResult(
+                quota_used=0,
+                error=ConnectorError("QUOTA_EXHAUSTED", False, "local watch budget too small"),
+            ),
+            ConnectorResult(quota_used=5, items=[]),
+        ],
+    )
+    reg2.register(conn2)
+    # Create watches targeting c2
+    await repo.create_watch(
+        WatchDoc(
+            slug="w3",
+            name="Watch 3",
+            markets=["us"],
+            keywords=WatchKeywords(en=["kw1", "kw2"]),
+            sources=["c2"],
+        )
+    )
+    await repo.create_watch(
+        WatchDoc(
+            slug="w4",
+            name="Watch 4",
+            markets=["us"],
+            keywords=WatchKeywords(en=["kw3"]),
+            sources=["c2"],
+        )
+    )
+    job2 = await run_collect(
+        settings, mongo_db, registry=reg2, sleep_fn=_noop_sleep, now_fn=lambda: now
+    )
+    assert job2.status == "partial"
+    # kw1 skipped w3 (so kw2 was skipped too), kw3 ran on w4
+    assert [c.text for c in conn2.calls] == ["kw1", "kw3"]
+    q_doc2 = await repo.get_quota_usage("c2", "2026-12-10")
+    assert q_doc2 is not None
+    assert q_doc2.exhausted is False
+
+
+async def test_collect_v2ex_web_exhaustion_marks_web_not_v2ex(mongo_db, monkeypatch):
+    import httpx
+    from collection.quota import QuotaLedger, period_key
+    from connectors.registry import build_default_registry
+    from connectors.v2ex import V2exConnector
+    from connectors.web_providers import WebProviderClient
+    from persistence.models.documents import utcnow
+
+    repo = CorpusRepository(mongo_db)
+    await repo.create_watch(
+        WatchDoc(
+            slug="w-cn",
+            name="Watch CN",
+            markets=["cn"],
+            keywords=WatchKeywords(zh=["记账", "预算"]),
+            sources=["v2ex"],
+        )
+    )
+
+    search_calls = 0
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        nonlocal search_calls
+        search_calls += 1
+        return httpx.Response(402, json={"error": "out of credits"})
+
+    settings = Settings(
+        _env_file=None,
+        AUTHOR_HASH_SALT="salt-abc",
+        WEB_SEARCH_PROVIDERS="serper",
+        SERPER_API_KEY="serper-test",
+    )
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ledger = QuotaLedger(repo, settings)
+    reg = build_default_registry(settings, quota_ledger=ledger, active_watch_count=1)
+    # Swap V2exConnector's provider http_client with our mock client
+    v2ex_conn = reg.get("v2ex")
+    assert isinstance(v2ex_conn, V2exConnector)
+    v2ex_conn._providers = WebProviderClient(settings, http_client=client)
+    v2ex_conn._http_client = client
+
+    now = utcnow()
+    job = await run_collect(
+        settings, mongo_db, registry=reg, sleep_fn=_noop_sleep, now_fn=lambda: now
+    )
+    await client.aclose()
+
+    assert job.status == "partial"
+    # Only the first query hit search; second query stopped on break
+    assert search_calls == 1
+    month_pk = period_key("month", now)
+    day_pk = period_key("day", now)
+    assert month_pk is not None and day_pk is not None
+    web_quota = await repo.get_quota_usage("web", month_pk)
+    assert web_quota is not None
+    assert web_quota.exhausted is True
+    v2ex_quota = await repo.get_quota_usage("v2ex", day_pk)
+    assert v2ex_quota is None or v2ex_quota.exhausted is False

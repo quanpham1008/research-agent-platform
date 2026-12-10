@@ -25,6 +25,12 @@ _SEARCH_HIT_FIELDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
     "serper": ("organic", "link", "title", ("snippet",)),
     "serpapi": ("organic_results", "link", "title", ("snippet",)),
 }
+_SEARCH_UNIT_COST: dict[str, int] = {
+    "tavily": 1,
+    "firecrawl": 2,
+    "serper": 1,
+    "serpapi": 1,
+}
 
 
 def is_blocked_scrape_domain(url: str) -> bool:
@@ -107,10 +113,18 @@ class WebProviderClient:
             for p in target.web_search_provider_list()
         )
 
-    async def search(self, query: str, *, max_results: int = 10) -> SearchResponse:
+    async def search(
+        self,
+        query: str,
+        *,
+        max_results: int = 10,
+        max_budget: int | None = None,
+    ) -> SearchResponse:
         providers = self.settings.web_search_provider_list()
         last_error: ConnectorError | None = None
         total_quota = 0
+        any_configured = False
+        skipped_for_budget = False
 
         client = self._http_client or httpx.AsyncClient(timeout=30.0)
         close_after = self._http_client is None
@@ -118,6 +132,11 @@ class WebProviderClient:
             for name in providers:
                 key = self._provider_key(name)
                 if not key:
+                    continue
+                any_configured = True
+                unit_cost = _SEARCH_UNIT_COST.get(name, 1)
+                if max_budget is not None and total_quota + unit_cost > max_budget:
+                    skipped_for_budget = True
                     continue
                 res = await self._search_single(client, name, key, query, max_results)
                 total_quota += res.quota_used
@@ -133,10 +152,13 @@ class WebProviderClient:
             if close_after:
                 await client.aclose()
 
+        if last_error is not None:
+            return SearchResponse(quota_used=total_quota, error=last_error)
+        if skipped_for_budget and any_configured:
+            return SearchResponse(hits=[], quota_used=total_quota, error=None)
         return SearchResponse(
             quota_used=total_quota,
-            error=last_error
-            or ConnectorError("AUTH", False, "No configured web search providers"),
+            error=ConnectorError("AUTH", False, "No configured web search providers"),
         )
 
     async def _search_single(
@@ -147,40 +169,37 @@ class WebProviderClient:
         query: str,
         max_results: int,
     ) -> SearchResponse:
+        unit_cost = _SEARCH_UNIT_COST.get(name, 1)
         try:
             if name == "tavily":
                 resp = await client.post(
                     "https://api.tavily.com/search",
                     json={"api_key": key, "query": query, "max_results": max_results},
                 )
-                unit_cost = 1
             elif name == "firecrawl":
                 resp = await client.post(
                     "https://api.firecrawl.dev/v1/search",
                     headers={"Authorization": f"Bearer {key}"},
                     json={"query": query, "limit": max_results},
                 )
-                unit_cost = 2
             elif name == "serper":
                 resp = await client.post(
                     "https://google.serper.dev/search",
                     headers={"X-API-KEY": key},
                     json={"q": query, "num": max_results},
                 )
-                unit_cost = 1
             elif name == "serpapi":
                 resp = await client.get(
                     "https://serpapi.com/search.json",
                     params={"q": query, "api_key": key, "num": max_results},
                 )
-                unit_cost = 1
             else:
                 return SearchResponse(
                     error=ConnectorError("BAD_QUERY", False, f"Unknown search provider: {name}")
                 )
         except httpx.HTTPError as exc:
             return SearchResponse(
-                quota_used=1,
+                quota_used=unit_cost,
                 error=ConnectorError("TRANSIENT", True, f"{name} HTTP error: {exc}"),
             )
 
@@ -248,14 +267,22 @@ class WebProviderClient:
             return False
         origin = f"{parsed.scheme}://{parsed.netloc}"
         if origin not in self._robots_cache:
-            client = self._http_client or httpx.AsyncClient(timeout=10.0)
+            client = self._http_client or httpx.AsyncClient(timeout=10.0, follow_redirects=True)
             close_after = self._http_client is None
             rp: RobotFileParser | None = None
             try:
-                r = await client.get(f"{origin}/robots.txt", headers={"User-Agent": USER_AGENT})
+                r = await client.get(
+                    f"{origin}/robots.txt",
+                    headers={"User-Agent": USER_AGENT},
+                    follow_redirects=True,
+                )
                 if r.status_code == 200:
                     rp = RobotFileParser()
                     rp.parse(r.text.splitlines())
+                elif r.status_code in (401, 403):
+                    # RFC 9309: treat 401/403 on robots.txt conservatively as disallow-all.
+                    rp = RobotFileParser()
+                    rp.disallow_all = True
             except httpx.HTTPError:
                 rp = None
             finally:
@@ -346,6 +373,11 @@ class WebProviderClient:
                 return ScrapeResponse(
                     quota_used=quota_used,
                     error=ConnectorError("RATE_LIMITED", True, "Jina Reader 429"),
+                )
+            if j_resp.status_code >= 500:
+                return ScrapeResponse(
+                    quota_used=quota_used,
+                    error=ConnectorError("TRANSIENT", True, f"Jina Reader {j_resp.status_code}"),
                 )
             return ScrapeResponse(
                 quota_used=quota_used,

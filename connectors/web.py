@@ -46,7 +46,11 @@ class WebConnector(Connector):
         if query.limit <= 0:
             return ConnectorResult(items=[], quota_used=0)
 
-        sr = await self._providers.search(query.text, max_results=min(query.limit, 10))
+        sr = await self._providers.search(
+            query.text,
+            max_results=min(query.limit, 10),
+            max_budget=budget,
+        )
         quota_used = sr.quota_used
         if sr.error is not None:
             return ConnectorResult(quota_used=quota_used, error=sr.error)

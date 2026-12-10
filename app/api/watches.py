@@ -30,9 +30,9 @@ class WatchCreate(BaseModel):
 
 
 class WatchPatch(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
-    markets: list[Market] | None = None
+    markets: list[Market] | None = Field(default=None, min_length=1)
     keywords: WatchKeywords | None = None
     seed_apps: list[SeedApp] | None = None
     sources: list[str] | None = None
@@ -56,6 +56,11 @@ async def create_watch(
     settings: Annotated[Settings, Depends(get_watch_settings)],
     repo: Annotated[CorpusRepository, Depends(get_corpus_repo)],
 ) -> dict:
+    if await repo.get_watch_by_slug(body.slug) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Watch slug already exists: {body.slug}",
+        )
     keywords, expanded = await expand_watch_keywords(
         body.name, body.description, body.markets, body.keywords, settings
     )

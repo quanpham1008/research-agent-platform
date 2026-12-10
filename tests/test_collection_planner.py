@@ -90,3 +90,20 @@ def test_plan_queries_uses_default_sources_when_watch_sources_empty_and_deduplic
     assert planned[0].query.watch_id == "notes"
     assert planned[0].query.text == "note taking"
     assert planned[0].query.limit == 100
+
+
+def test_plan_queries_strips_and_skips_blank_rss_feeds():
+    settings = Settings(_env_file=None)
+    reg = ConnectorRegistry(settings)
+    reg.register(_StubConnector("rss", ["us"]))
+
+    watch = WatchDoc(
+        slug="feeds",
+        name="Feeds",
+        markets=["us"],
+        sources=["rss"],
+        rss_feeds=["", "   ", " https://example.com/a.xml ", "https://example.com/a.xml"],
+    )
+    planned = plan_queries_for_watch(watch, reg, settings)
+    assert [p.query.text for p in planned] == ["https://example.com/a.xml"]
+    assert planned[0].query.extra["feed_url"] == "https://example.com/a.xml"

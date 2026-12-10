@@ -14,9 +14,15 @@ logger = logging.getLogger(__name__)
 MAX_KEYWORDS_PER_LANG = 15
 
 
+def _extract_new_strings(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    return [item.strip() for item in raw if isinstance(item, str) and item.strip()]
+
+
 def _merge_list(base: list[str], extra: Any) -> list[str]:
     merged: list[str] = []
-    for source in (base, extra if isinstance(extra, list) else ()):
+    for source in (base, _extract_new_strings(extra)):
         for item in source:
             if isinstance(item, str):
                 cleaned = item.strip()
@@ -67,9 +73,12 @@ async def expand_watch_keywords(
     if not isinstance(data, dict):
         return base_keywords, False
 
+    expanded_ok = any(
+        bool(_extract_new_strings(data.get(lang))) for lang in ("vi", "en", "zh")
+    )
     expanded = WatchKeywords(
         vi=_merge_list(base_keywords.vi, data.get("vi")),
         en=_merge_list(base_keywords.en, data.get("en")),
         zh=_merge_list(base_keywords.zh, data.get("zh")),
     )
-    return expanded, True
+    return expanded, expanded_ok

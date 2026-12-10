@@ -89,6 +89,29 @@ async def test_expand_watch_keywords_merges_dedupes_and_caps_at_15():
     assert kw.zh == ["记账软件"]
 
 
+async def test_expand_watch_keywords_empty_llm_dict_returns_expanded_false():
+    async def empty_llm(*args, **kwargs):
+        return {}
+
+    settings = Settings(_env_file=None, AI_GATEWAY_API_KEY="sk-test")
+    base = WatchKeywords(vi=["quản lý chi tiêu"], en=["expense tracker"])
+    kw, expanded = await expand_watch_keywords(
+        "Expense", "Track spending", ["vn", "us"], base, settings, llm_fn=empty_llm
+    )
+    assert expanded is False
+    assert kw.vi == ["quản lý chi tiêu"]
+    assert kw.en == ["expense tracker"]
+
+    async def blank_lists_llm(*args, **kwargs):
+        return {"vi": ["", "   "], "en": [], "zh": None}
+
+    kw2, expanded2 = await expand_watch_keywords(
+        "Expense", "Track spending", ["vn", "us"], base, settings, llm_fn=blank_lists_llm
+    )
+    assert expanded2 is False
+    assert kw2 == base
+
+
 def test_watches_and_jobs_endpoints(monkeypatch):
     import app.api.jobs as jobs_api
 
@@ -126,17 +149,32 @@ def test_watches_and_jobs_endpoints(monkeypatch):
         assert "app_store" in body["sources"]
         assert "github" not in body["sources"]
 
-        # Duplicate slug -> 409
+        # Duplicate slug -> 409 without calling LLM expansion
+        import app.api.watches as watches_api
+
+        llm_calls = 0
+
+        async def _unexpected_expand(*args, **kwargs):
+            nonlocal llm_calls
+            llm_calls += 1
+            return WatchKeywords(), True
+
+        monkeypatch.setattr(watches_api, "expand_watch_keywords", _unexpected_expand)
         dup = client.post(
             "/api/watches",
             json={"slug": "budget-apps", "name": "Dup", "markets": ["us"]},
         )
         assert dup.status_code == 409
+        assert llm_calls == 0
 
         # GET list & detail
         assert len(client.get("/api/watches").json()) == 1
         assert client.get("/api/watches/budget-apps").status_code == 200
         assert client.get("/api/watches/missing").status_code == 404
+
+        # PATCH validation bounds
+        assert client.patch("/api/watches/budget-apps", json={"name": ""}).status_code == 422
+        assert client.patch("/api/watches/budget-apps", json={"markets": []}).status_code == 422
 
         # PATCH
         p = client.patch("/api/watches/budget-apps", json={"active": False})
@@ -153,7 +191,11 @@ def test_watches_and_jobs_endpoints(monkeypatch):
         assert pk.status_code == 200
         assert pk.json()["keywords_expanded"] is True
 
-        # Trigger collect, list jobs, inspect quota
+        # Trigger collect: unknown watch -> 404; known watch or all -> 202
+        missing_trig = client.post("/api/jobs/collect?watch=missing")
+        assert missing_trig.status_code == 404
+        assert triggered == []
+
         trig = client.post("/api/jobs/collect?watch=budget-apps")
         assert trig.status_code == 202
         assert triggered == ["budget-apps"]

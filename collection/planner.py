@@ -91,7 +91,8 @@ def plan_queries_for_watch(
             continue
 
         if source_name == "rss":
-            feeds = list(dict.fromkeys(watch.rss_feeds or settings.rss_feed_list()))
+            raw_feeds = watch.rss_feeds or settings.rss_feed_list()
+            feeds = list(dict.fromkeys([u.strip() for u in raw_feeds if u and u.strip()]))
             default_market: Market = watch.markets[0] if watch.markets else "us"
             default_lang = MARKET_LANG[default_market]
             for feed_url in feeds:

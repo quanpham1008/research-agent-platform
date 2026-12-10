@@ -63,11 +63,15 @@ class V2exConnector(Connector):
         providers: WebProviderClient | None = None,
         http_client: httpx.AsyncClient | None = None,
         on_web_quota: Callable[[int], Awaitable[None]] | None = None,
+        on_web_exhausted: Callable[[], Awaitable[None]] | None = None,
+        get_web_budget: Callable[[], Awaitable[int]] | None = None,
     ) -> None:
         self.settings = settings
         self._providers = providers or WebProviderClient(settings, http_client=http_client)
         self._http_client = http_client
         self._on_web_quota = on_web_quota
+        self._on_web_exhausted = on_web_exhausted
+        self._get_web_budget = get_web_budget
 
     def is_configured(self, settings: Settings) -> bool:
         return self._providers.has_any_search_key(settings)
@@ -80,10 +84,28 @@ class V2exConnector(Connector):
         if query.limit <= 0:
             return ConnectorResult(items=[], quota_used=0)
 
-        sr = await self._providers.search(f"site:v2ex.com/t {query.text}", max_results=5)
+        web_budget: int | None = None
+        if self._get_web_budget is not None:
+            web_budget = await self._get_web_budget()
+            if web_budget <= 0:
+                return ConnectorResult(items=[], quota_used=0, error=None)
+
+        sr = await self._providers.search(
+            f"site:v2ex.com/t {query.text}",
+            max_results=5,
+            max_budget=web_budget,
+        )
         if self._on_web_quota and sr.quota_used:
             await self._on_web_quota(sr.quota_used)
         if sr.error is not None:
+            if sr.error.kind == "QUOTA_EXHAUSTED":
+                if self._on_web_exhausted is not None:
+                    await self._on_web_exhausted()
+                return ConnectorResult(
+                    items=[],
+                    quota_used=0,
+                    error=ConnectorError("QUOTA_EXHAUSTED", False, sr.error.message),
+                )
             return ConnectorResult(quota_used=0, error=sr.error)
 
         topic_ids: list[str] = []

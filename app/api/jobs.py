@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from app.config.settings import Settings, get_settings
@@ -38,8 +38,14 @@ async def trigger_collect(
     background_tasks: BackgroundTasks,
     settings: Annotated[Settings, Depends(get_jobs_settings)],
     db: Annotated[AsyncIOMotorDatabase, Depends(get_jobs_db)],
+    repo: Annotated[CorpusRepository, Depends(get_jobs_repo)],
     watch: str | None = Query(default=None),
 ) -> dict:
+    if watch is not None and await repo.get_watch_by_slug(watch) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Watch not found: {watch}",
+        )
     background_tasks.add_task(run_collect, settings, db, watch_slug=watch)
     return {"status": "scheduled", "job": "collect", "watch": watch}
 
