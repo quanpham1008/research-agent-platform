@@ -10,10 +10,12 @@ from pathlib import Path
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from analysis.cluster import build_competitor_profiles, cluster_pain_signals
+from analysis.competitor_intel import analyze_competitors
 from analysis.filter import extract_pain_signals
 from analysis.google_trends import TrendCheck, fetch_google_trend
 from analysis.report import render_discovery_report
 from analysis.scoring import ScoredOpportunity, score_cluster
+from analysis.user_research import analyze_user_research
 from app.config.settings import Settings
 from persistence.corpus_repository import CorpusRepository
 from persistence.models.corpus import ConnectorRunStats, ItemDoc, JobRunDoc, WatchDoc
@@ -69,6 +71,8 @@ async def run_discovery_analysis(
         items = await _load_watch_items(db, watch)
         signals = extract_pain_signals(items)
         competitors = build_competitor_profiles(items)
+        competitive_landscape = analyze_competitors(items)
+        user_research = analyze_user_research(items)
         default_en = (watch.keywords.en or ["expense tracker app"])[0]
         default_vi = (watch.keywords.vi or ["app quản lý chi tiêu"])[0]
         clusters = cluster_pain_signals(
@@ -115,6 +119,8 @@ async def run_discovery_analysis(
             competitors,
             generated_at=now,
             extraction_mode=extraction_mode,
+            competitive_landscape=competitive_landscape,
+            user_research=user_research,
         )
 
         # Persist in MongoDB `discovery_reports`

@@ -7,10 +7,12 @@ from datetime import datetime, timezone
 import httpx
 
 from analysis.cluster import build_competitor_profiles, cluster_pain_signals
+from analysis.competitor_intel import analyze_competitors
 from analysis.filter import extract_pain_signals
 from analysis.google_trends import fetch_google_trend, parse_trends_timeseries
 from analysis.report import render_discovery_report
 from analysis.scoring import score_cluster
+from analysis.user_research import analyze_user_research
 from app.config.settings import Settings
 from persistence.models.corpus import ItemDoc, WatchDoc, WatchKeywords
 
@@ -168,6 +170,39 @@ def test_filter_cluster_score_and_render_with_author_cap_and_reliability_audit()
         markets=["vn", "us", "cn"],
         keywords=WatchKeywords(vi=["quản lý chi tiêu"], en=["expense tracker app"], zh=["记账 app"]),
     )
+    landscape = analyze_competitors(items)
+    assert len(landscape.teardowns) == 1
+    assert landscape.teardowns[0].capabilities["fair_pricing"].status == "broken"
+
+    user_res = analyze_user_research(
+        items
+        + [
+            _item(
+                pid="wish-1",
+                platform="app_store",
+                market="vn",
+                lang="vi",
+                kind="review",
+                text="Mong app thêm tính năng đồng bộ Google Drive và xuất Excel không lỗi font!",
+                author_hash="wish_user",
+                rating=3,
+                parent_id="app1",
+            ),
+            _item(
+                pid="sw-1",
+                platform="hackernews",
+                market="us",
+                lang="en",
+                kind="comment",
+                text="I switched from Spendee back to a local spreadsheet because of the subscription paywall.",
+                author_hash="switch_user",
+            ),
+        ]
+    )
+    assert user_res.total_wishes_found >= 1
+    assert user_res.total_switch_stories >= 1
+    assert len(user_res.personas) >= 1
+
     md = render_discovery_report(
         watch,
         items,
@@ -176,8 +211,13 @@ def test_filter_cluster_score_and_render_with_author_cap_and_reliability_audit()
         comps,
         generated_at=datetime(2026, 12, 10, 13, 30, tzinfo=timezone.utc),
         extraction_mode="heuristic_lexicon",
+        competitive_landscape=landscape,
+        user_research=user_res,
     )
-    assert "## 2. Bảng xếp hạng Cơ hội & Mức độ Tin cậy" in md
+    assert "## 2. Nghiên cứu Người dùng" in md
+    assert "## 3. Nghiên cứu Đối thủ" in md
+    assert "## 4. Khoảng trống Cạnh tranh" in md
+    assert "## 5. Bảng xếp hạng Cơ hội" in md
     assert "Google Trends" in md
     assert "Kiểm toán độ tin cậy" in md
     assert "https://example.com/" in md

@@ -23,6 +23,8 @@ REVIEWS_URL_TEMPLATE = (
     "https://itunes.apple.com/{country}/rss/customerreviews/page={page}/id={app_id}/sortby=mostrecent/json"
 )
 MAX_REVIEW_PAGES = 10
+MAX_SEARCH_REVIEW_PAGES = 1
+MAX_SEARCH_REVIEWS_PER_APP = 30
 MAX_APPS_PER_QUERY = 5
 
 
@@ -176,11 +178,15 @@ class AppStoreConnector(Connector):
                             )
                         )
 
+            pages_limit = MAX_REVIEW_PAGES if seed_app_id else MAX_SEARCH_REVIEW_PAGES
             for app_id in app_ids:
                 if len(items) >= query.limit or quota_used >= budget:
                     break
-                for page in range(1, MAX_REVIEW_PAGES + 1):
+                app_review_count = 0
+                for page in range(1, pages_limit + 1):
                     if len(items) >= query.limit or quota_used >= budget:
+                        break
+                    if not seed_app_id and app_review_count >= MAX_SEARCH_REVIEWS_PER_APP:
                         break
                     url = REVIEWS_URL_TEMPLATE.format(country=country, page=page, app_id=app_id)
                     quota_used += 1
@@ -264,7 +270,10 @@ class AppStoreConnector(Connector):
                                 meta={"country": country},
                             )
                         )
+                        app_review_count += 1
                         if len(items) >= query.limit:
+                            break
+                        if not seed_app_id and app_review_count >= MAX_SEARCH_REVIEWS_PER_APP:
                             break
                     if hit_seen:
                         break

@@ -345,7 +345,7 @@ def cluster_pain_signals(
         n_clusters = min(3, max(1, len(unmatched) // 8))
         if n_clusters > 1 and np.linalg.norm(X) > 0:
             labels = AgglomerativeClustering(
-                n_clusters=n_clusters, metric="cosine", linkage="average"
+                n_clusters=n_clusters, metric="euclidean", linkage="ward"
             ).fit_predict(X)
         else:
             labels = np.zeros(len(unmatched), dtype=int)
