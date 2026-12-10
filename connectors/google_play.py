@@ -30,10 +30,17 @@ def _as_utc(dt: Any) -> datetime | None:
     return dt.astimezone(timezone.utc)
 
 
+_BLOCK_MARKERS = ("403", "captcha", "blocked", "unusual traffic")
+
+
 def _classify_scraper_error(exc: Exception, *, source: str) -> ConnectorError:
     msg = str(exc)
-    kind = "RATE_LIMITED" if "429" in msg else "TRANSIENT"
-    return ConnectorError(kind, True, f"{source}: {exc}")
+    lower = msg.lower()
+    if "429" in msg:
+        return ConnectorError("RATE_LIMITED", True, f"{source}: {exc}")
+    if any(marker in lower for marker in _BLOCK_MARKERS):
+        return ConnectorError("BLOCKED", False, f"{source}: {exc}")
+    return ConnectorError("TRANSIENT", True, f"{source}: {exc}")
 
 
 class GooglePlayConnector(Connector):

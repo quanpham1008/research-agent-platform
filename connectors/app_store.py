@@ -35,6 +35,26 @@ def _parse_iso(ts: str | None) -> datetime | None:
         return None
 
 
+def _rss_label(obj: Any) -> str | None:
+    """Extract the `label` string from an RSS dict node, or None if malformed."""
+    if isinstance(obj, dict):
+        val = obj.get("label")
+        return str(val) if val is not None else None
+    return None
+
+
+def _rss_link_href(obj: Any) -> str | None:
+    """Extract `attributes.href` from an RSS link dict or list of link dicts."""
+    candidates = obj if isinstance(obj, list) else [obj]
+    for item in candidates:
+        if not isinstance(item, dict):
+            continue
+        attrs = item.get("attributes")
+        if isinstance(attrs, dict) and attrs.get("href"):
+            return str(attrs["href"])
+    return None
+
+
 def _classify_http_error(resp: httpx.Response, *, source: str) -> ConnectorError | None:
     """Map non-2xx HTTP responses to structured ConnectorError."""
     if resp.status_code == 429:
@@ -205,22 +225,27 @@ class AppStoreConnector(Connector):
                     for entry in entries:
                         if not isinstance(entry, dict):
                             continue
-                        rid = str((entry.get("id") or {}).get("label") or "")
+                        rid = _rss_label(entry.get("id")) or ""
                         if not rid:
                             continue
                         if rid in seen:
                             hit_seen = True
                             break
-                        pub = _parse_iso((entry.get("updated") or {}).get("label"))
+                        pub = _parse_iso(_rss_label(entry.get("updated")))
                         if query.since and pub and pub <= query.since:
                             hit_seen = True
                             break
                         if pub and (newest is None or pub > newest):
                             newest = pub
-                        rating_str = (entry.get("im:rating") or {}).get("label")
+                        rating_str = _rss_label(entry.get("im:rating"))
                         rating = int(rating_str) if rating_str and rating_str.isdigit() else None
-                        author = ((entry.get("author") or {}).get("name") or {}).get("label")
-                        link_href = ((entry.get("link") or {}).get("attributes") or {}).get("href")
+                        author_node = entry.get("author")
+                        author = (
+                            _rss_label(author_node.get("name"))
+                            if isinstance(author_node, dict)
+                            else None
+                        )
+                        link_href = _rss_link_href(entry.get("link"))
                         items.append(
                             ItemDraft(
                                 platform="app_store",
@@ -230,8 +255,8 @@ class AppStoreConnector(Connector):
                                 url=str(
                                     link_href or f"https://apps.apple.com/{country}/app/id{app_id}"
                                 ),
-                                title=str((entry.get("title") or {}).get("label") or ""),
-                                text=str((entry.get("content") or {}).get("label") or "")[:8000],
+                                title=_rss_label(entry.get("title")) or "",
+                                text=(_rss_label(entry.get("content")) or "")[:8000],
                                 lang=query.lang,
                                 author_raw=author,
                                 published_at=pub,
