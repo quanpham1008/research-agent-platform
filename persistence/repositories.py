@@ -99,7 +99,7 @@ class ResearchRepository:
             d.pop("_id", None)
             res = await self.db.insights.insert_one(d)
             ids.append(str(res.inserted_id))
-        return out
+        return ids
 
     async def list_insights(self, run_id: str) -> list[InsightDoc]:
         out: list[InsightDoc] = []
@@ -115,7 +115,7 @@ class ResearchRepository:
             d.pop("_id", None)
             res = await self.db.opportunities.insert_one(d)
             ids.append(str(res.inserted_id))
-        return out
+        return ids
 
     async def list_opportunities(self, run_id: str) -> list[OpportunityDoc]:
         out: list[OpportunityDoc] = []
