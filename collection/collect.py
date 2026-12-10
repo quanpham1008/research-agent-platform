@@ -48,17 +48,22 @@ async def _run_connector_queries(
 ) -> ConnectorRunStats:
     """Execute planned queries sequentially for one connector with retries, quota, and cursor persistence."""
     stats = ConnectorRunStats()
-    remaining_budget = budget
-    remaining_items = max_items
+    if budget <= 0 or max_items <= 0:
+        return stats
+    remaining_budget_by_watch: dict[str, int] = {}
+    remaining_items_by_watch: dict[str, int] = {}
     executed_queries = 0
 
     for pq in planned_queries:
+        watch_id = pq.query.watch_id
+        remaining_budget = remaining_budget_by_watch.setdefault(watch_id, budget)
+        remaining_items = remaining_items_by_watch.setdefault(watch_id, max_items)
         if remaining_budget <= 0 or remaining_items <= 0:
-            break
+            continue
 
         now = _as_utc(now_fn())
         assert now is not None
-        cursor = await repo.get_cursor(pq.query.watch_id, connector.name, pq.query_key)
+        cursor = await repo.get_cursor(watch_id, connector.name, pq.query_key)
         if cursor and cursor.paused_until:
             paused_until = _as_utc(cursor.paused_until)
             if paused_until and paused_until > now:
@@ -76,7 +81,7 @@ async def _run_connector_queries(
 
         res: ConnectorResult | None = None
         for attempt in range(len(RETRY_BACKOFF_SECONDS) + 1):
-            res = await connector.collect(query, remaining_budget)
+            res = await connector.collect(query, remaining_budget_by_watch[watch_id])
             if res.quota_used > 0:
                 await ledger.record(
                     connector.name,
@@ -86,9 +91,11 @@ async def _run_connector_queries(
                     now=now_fn(),
                 )
                 stats.quota_used += res.quota_used
-                remaining_budget = max(0, remaining_budget - res.quota_used)
+                remaining_budget_by_watch[watch_id] = max(
+                    0, remaining_budget_by_watch[watch_id] - res.quota_used
+                )
 
-            if res.error is None:
+            if res.error is None or remaining_budget_by_watch[watch_id] <= 0:
                 break
             if (
                 res.error.kind in ("TRANSIENT", "RATE_LIMITED")
@@ -138,7 +145,9 @@ async def _run_connector_queries(
             for draft in res.items
         ]
         stats.fetched += len(normalized)
-        remaining_items = max(0, remaining_items - len(normalized))
+        remaining_items_by_watch[watch_id] = max(
+            0, remaining_items_by_watch[watch_id] - len(normalized)
+        )
 
         try:
             new_cnt, upd_cnt = await repo.bulk_upsert_items(normalized)

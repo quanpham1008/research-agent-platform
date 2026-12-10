@@ -220,3 +220,133 @@ async def test_collect_skips_paused_cursor_queries(mongo_db):
     )
     assert job.status == "done"
     assert len(conn.calls) == 0
+
+
+async def test_collect_does_not_retry_with_zero_budget_or_falsely_mark_exhausted(mongo_db):
+    repo = CorpusRepository(mongo_db)
+    await repo.create_watch(
+        WatchDoc(
+            slug="w1",
+            name="Watch 1",
+            markets=["us"],
+            keywords=WatchKeywords(en=["invoicing"]),
+            sources=["c1"],
+        )
+    )
+    now = datetime(2026, 12, 10, 7, 0, tzinfo=timezone.utc)
+    # Daily limit=10 -> safety reserve 80% = 8; pre-used=7 -> remaining budget = 1
+    await repo.increment_quota_usage("c1", "2026-12-10", units=7, calls=1)
+
+    class _BudgetGuardedConnector(Connector):
+        name = "c1"
+        markets = frozenset({"us"})
+        tos_risk = "low"
+        quota = QuotaSpec(unit="unit", limit=10, period="day", requires_key=False)
+        min_delay_seconds = 0.0
+
+        def __init__(self) -> None:
+            self.budgets_seen: list[int] = []
+
+        async def collect(self, query: Query, budget: int) -> ConnectorResult:
+            self.budgets_seen.append(budget)
+            if budget <= 0:
+                return ConnectorResult(
+                    error=ConnectorError("QUOTA_EXHAUSTED", False, "budget <= 0")
+                )
+            return ConnectorResult(
+                quota_used=1,
+                error=ConnectorError("TRANSIENT", True, "timeout on last unit"),
+            )
+
+    settings = Settings(_env_file=None, AUTHOR_HASH_SALT="salt-abc")
+    reg = ConnectorRegistry(settings)
+    conn = _BudgetGuardedConnector()
+    reg.register(conn)
+
+    sleeps: list[float] = []
+
+    async def capture_sleep(sec: float) -> None:
+        sleeps.append(sec)
+
+    job = await run_collect(
+        settings, mongo_db, registry=reg, sleep_fn=capture_sleep, now_fn=lambda: now
+    )
+    assert job.status == "partial"
+    assert conn.budgets_seen == [1]
+    assert sleeps == []
+    q_doc = await repo.get_quota_usage("c1", "2026-12-10")
+    assert q_doc is not None
+    assert q_doc.units_used == 8
+    assert q_doc.exhausted is False
+
+
+async def test_collect_allocates_per_watch_budget_and_item_cap_across_multiple_watches(mongo_db):
+    repo = CorpusRepository(mongo_db)
+    w1 = await repo.create_watch(
+        WatchDoc(
+            slug="w1",
+            name="Watch 1",
+            markets=["us"],
+            keywords=WatchKeywords(en=["kw1", "kw2", "kw3"]),
+            sources=["c1"],
+        )
+    )
+    w2 = await repo.create_watch(
+        WatchDoc(
+            slug="w2",
+            name="Watch 2",
+            markets=["us"],
+            keywords=WatchKeywords(en=["kw4"]),
+            sources=["c1"],
+        )
+    )
+
+    class _PerWatchConnector(Connector):
+        name = "c1"
+        markets = frozenset({"us"})
+        tos_risk = "low"
+        # Daily limit=10 -> 80% = 8 -> 2 watches -> budget=4 per watch
+        quota = QuotaSpec(unit="unit", limit=10, period="day", requires_key=False)
+        min_delay_seconds = 0.0
+
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str, int]] = []
+
+        async def collect(self, query: Query, budget: int) -> ConnectorResult:
+            self.calls.append((query.watch_id, query.text, budget))
+            return ConnectorResult(
+                items=[
+                    ItemDraft(
+                        platform="c1",
+                        platform_item_id=f"{query.watch_id}:{query.text}",
+                        kind="post",
+                        url=f"https://example.com/{query.watch_id}/{query.text}",
+                        text=f"Pain for {query.text}",
+                    )
+                ],
+                quota_used=2,
+            )
+
+    settings = Settings(
+        _env_file=None,
+        AUTHOR_HASH_SALT="salt-abc",
+        MAX_ITEMS_PER_CONNECTOR_RUN=2,
+    )
+    reg = ConnectorRegistry(settings)
+    conn = _PerWatchConnector()
+    reg.register(conn)
+
+    now = datetime(2026, 12, 10, 7, 0, tzinfo=timezone.utc)
+    job = await run_collect(
+        settings, mongo_db, registry=reg, sleep_fn=_noop_sleep, now_fn=lambda: now
+    )
+    assert job.status == "done"
+    # w1 gets budget=4 (runs kw1@4, kw2@2 -> budget 0 & items 0; skips kw3),
+    # w2 ALSO gets its own budget=4 and max_items=2 (runs kw4@4)
+    assert conn.calls == [
+        (w1.id, "kw1", 4),
+        (w1.id, "kw2", 2),
+        (w2.id, "kw4", 4),
+    ]
+    assert job.stats["c1"].fetched == 3
+    assert job.stats["c1"].quota_used == 6
