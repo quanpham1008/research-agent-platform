@@ -80,6 +80,25 @@ class Settings(BaseSettings):
     collect_cron: str = Field(default="0 7 * * *", alias="COLLECT_CRON")
     analyze_cron: str = Field(default="0 6 * * 0", alias="ANALYZE_CRON")
 
+    # Part 2: LLM batch extraction & data retention
+    llm_extract_enabled: bool = Field(default=True, alias="LLM_EXTRACT_ENABLED")
+    llm_extract_batch_size: int = Field(default=15, alias="LLM_EXTRACT_BATCH_SIZE")
+    llm_extract_max_items: int = Field(default=150, alias="LLM_EXTRACT_MAX_ITEMS")
+    llm_extractor_version: str = Field(default="v1", alias="LLM_EXTRACTOR_VERSION")
+    raw_text_retention_days: int = Field(default=180, alias="RAW_TEXT_RETENTION_DAYS")
+
+    # Part 4: Expansion connectors, budget cap & alerting
+    x_bearer_token: str | None = Field(default=None, alias="X_BEARER_TOKEN")
+    apify_token: str | None = Field(default=None, alias="APIFY_TOKEN")
+    apify_actors: str = Field(default="", alias="APIFY_ACTORS")
+    enable_bilibili: bool = Field(default=False, alias="ENABLE_BILIBILI")
+    monthly_budget_usd: float = Field(default=5.0, alias="MONTHLY_BUDGET_USD")
+    alert_webhook_url: str | None = Field(default=None, alias="ALERT_WEBHOOK_URL")
+    telegram_bot_token: str | None = Field(default=None, alias="TELEGRAM_BOT_TOKEN")
+    telegram_chat_id: str | None = Field(default=None, alias="TELEGRAM_CHAT_ID")
+    alert_min_score: float = Field(default=70.0, alias="ALERT_MIN_SCORE")
+    alert_quota_warn_pct: float = Field(default=0.90, alias="ALERT_QUOTA_WARN_PCT")
+
     # Source connector keys & config
     youtube_api_key: str | None = Field(default=None, alias="YOUTUBE_API_KEY")
     v2ex_token: str | None = Field(default=None, alias="V2EX_TOKEN")
@@ -101,6 +120,9 @@ class Settings(BaseSettings):
 
     def rss_feed_list(self) -> list[str]:
         return [u.strip() for u in self.rss_feeds.split(",") if u.strip()]
+
+    def apify_actor_list(self) -> list[str]:
+        return [a.strip() for a in self.apify_actors.split(",") if a.strip()]
 
     @property
     def llm_enabled(self) -> bool:

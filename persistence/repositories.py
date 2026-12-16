@@ -53,6 +53,8 @@ class ResearchRepository:
         await self.db.research_runs.update_one({"_id": ObjectId(run_id)}, update)
 
     async def get_run(self, run_id: str) -> ResearchRunDoc | None:
+        if not ObjectId.is_valid(run_id):
+            return None
         doc = await self.db.research_runs.find_one({"_id": ObjectId(run_id)})
         if not doc:
             return None

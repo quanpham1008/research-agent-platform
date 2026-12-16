@@ -10,8 +10,10 @@ from persistence.models.corpus import Market
 
 logger = logging.getLogger(__name__)
 
-# Spec §4: github is opt-in per watch (`sources` must explicitly include "github").
-OPT_IN_ONLY_CONNECTORS: frozenset[str] = frozenset({"github"})
+# Spec §4 + Part 4: opt-in connectors must be explicitly included in `watch.sources`.
+OPT_IN_ONLY_CONNECTORS: frozenset[str] = frozenset(
+    {"github", "x_api", "apify", "reddit"}
+)
 
 
 class ConnectorRegistry:
@@ -62,15 +64,19 @@ def build_default_registry(
     quota_ledger: object | None = None,
     active_watch_count: int = 1,
 ) -> ConnectorRegistry:
-    """Build registry populated with all Wave-1 connectors that pass key & risk checks."""
+    """Build registry populated with all Wave-1 & Part-4 connectors that pass key & risk checks."""
+    from connectors.apify import ApifyConnector
     from connectors.app_store import AppStoreConnector
+    from connectors.bilibili import BilibiliConnector
     from connectors.github import GitHubIssuesConnector
     from connectors.google_play import GooglePlayConnector
     from connectors.hackernews import HackerNewsConnector
+    from connectors.reddit import RedditOAuthConnector
     from connectors.rss import RssConnector
     from connectors.v2ex import V2exConnector
     from connectors.web import WebConnector
     from connectors.web_providers import WebProviderClient
+    from connectors.x_api import XApiConnector
     from connectors.youtube import YouTubeConnector
 
     reg = ConnectorRegistry(settings)
@@ -109,6 +115,11 @@ def build_default_registry(
         HackerNewsConnector(settings),
         GitHubIssuesConnector(settings),
         RssConnector(settings),
+        # Part 4 expansion connectors (risk-gated & key/flag-checked)
+        XApiConnector(settings),
+        ApifyConnector(settings),
+        RedditOAuthConnector(settings),
+        BilibiliConnector(settings),
     ):
         reg.register(conn)
     return reg

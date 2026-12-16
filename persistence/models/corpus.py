@@ -20,7 +20,7 @@ ItemKind = Literal[
     "page",
     "search_result",
 ]
-JobType = Literal["collect", "analyze"]
+JobType = Literal["collect", "analyze", "cleanup", "scout", "deep_dive"]
 JobStatus = Literal["running", "done", "partial", "rate_limited", "failed"]
 
 
@@ -77,6 +77,7 @@ class ItemDoc(BaseModel):
     watch_ids: list[str] = Field(default_factory=list)
     content_hash: str
     meta: dict[str, Any] = Field(default_factory=dict)
+    raw_text_scrubbed_at: datetime | None = None
 
     model_config = {"populate_by_name": True}
 
@@ -131,5 +132,102 @@ class JobRunDoc(BaseModel):
     finished_at: datetime | None = None
     stats: dict[str, ConnectorRunStats] = Field(default_factory=dict)
     error: str | None = None
+
+    model_config = {"populate_by_name": True}
+
+
+class ExtractedPainDoc(BaseModel):
+    """extracted_pains collection — cached LLM extraction keyed by (content_hash, extractor_version, model)."""
+
+    id: str | None = Field(default=None, alias="_id")
+    content_hash: str
+    extractor_version: str = "v1"
+    model: str
+    item_id: str
+    platform: str
+    market: Market
+    lang: str
+    is_pain_point: bool = True
+    problem_statement: str = ""
+    problem_statement_original: str = ""
+    job_to_be_done: str = ""
+    persona: str = ""
+    severity: int = 3
+    frequency_signal: Literal["one-off", "recurring", "daily", "unknown"] = "unknown"
+    current_workaround: str = ""
+    existing_tools_mentioned: list[str] = Field(default_factory=list)
+    wtp_level: Literal["none", "implicit", "explicit"] = "none"
+    wtp_quote: str = ""
+    evidence_quote: str = ""
+    platform_need_hints: list[str] = Field(default_factory=list)
+    confidence: float = 0.7
+    embedding: list[float] | None = None
+    extracted_at: datetime = Field(default_factory=utcnow)
+
+    model_config = {"populate_by_name": True}
+
+
+class PersistentClusterDoc(BaseModel):
+    """pain_clusters collection — cross-week persistent pain clusters per watch."""
+
+    id: str | None = Field(default=None, alias="_id")
+    watch_slug: str
+    watch_id: str | None = None
+    cluster_slug: str
+    title: str
+    description: str = ""
+    centroid: list[float] | None = None
+    first_seen_at: datetime = Field(default_factory=utcnow)
+    last_seen_at: datetime = Field(default_factory=utcnow)
+    weeks_active: int = 1
+    total_mentions: int = 0
+    unique_authors: int = 0
+    platforms: list[str] = Field(default_factory=list)
+    markets: list[str] = Field(default_factory=list)
+    latest_score: float = 0.0
+    latest_verdict: str = "REVIEW"
+    growth_pct: float | None = None
+    trend_status: Literal[
+        "emerging", "rising", "persistent", "steady", "declining", "spike"
+    ] = "emerging"
+    updated_at: datetime = Field(default_factory=utcnow)
+
+    model_config = {"populate_by_name": True}
+
+
+class ClusterMetricDoc(BaseModel):
+    """cluster_metrics collection — weekly metrics per (watch_slug, cluster_slug, week)."""
+
+    id: str | None = Field(default=None, alias="_id")
+    watch_slug: str
+    cluster_slug: str
+    week: str  # ISO YYYY-Www
+    mentions: int = 0
+    unique_authors: int = 0
+    platforms_count: int = 0
+    avg_severity: float = 0.0
+    wtp_explicit_count: int = 0
+    score: float = 0.0
+    recorded_at: datetime = Field(default_factory=utcnow)
+
+    model_config = {"populate_by_name": True}
+
+
+class AlertDoc(BaseModel):
+    """alerts collection — deduplicated system & opportunity alerts."""
+
+    id: str | None = Field(default=None, alias="_id")
+    alert_key: str
+    kind: Literal[
+        "opportunity_build", "cluster_rising", "connector_paused", "quota_warning"
+    ]
+    severity: Literal["info", "warning", "high"] = "info"
+    watch_slug: str | None = None
+    title: str
+    message: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+    delivered_channels: list[str] = Field(default_factory=list)
+    acknowledged: bool = False
+    created_at: datetime = Field(default_factory=utcnow)
 
     model_config = {"populate_by_name": True}

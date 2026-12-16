@@ -92,6 +92,12 @@ class PainSignal:
     wtp_signal: str  # explicit | implicit | none
     platform_hints: list[str] = field(default_factory=list)
     matched_lexicon: list[str] = field(default_factory=list)
+    content_hash: str = ""
+    problem_statement: str = ""
+    job_to_be_done: str = ""
+    workaround: str = ""
+    frequency_signal: str = "unknown"
+    embedding: list[float] | None = None
 
 
 def _best_excerpt(title: str, text: str, max_chars: int = 320) -> str:
@@ -190,6 +196,7 @@ def extract_pain_signals(items: list[ItemDoc]) -> list[PainSignal]:
                 wtp_signal=detect_wtp(combined),
                 platform_hints=detect_platform_hints(combined),
                 matched_lexicon=lex_matches[:8],
+                content_hash=item.content_hash,
             )
         )
 

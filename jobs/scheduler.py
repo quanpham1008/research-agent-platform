@@ -1,4 +1,4 @@
-"""Lightweight APScheduler daemon invoking the same collect/analyze job functions."""
+"""Lightweight APScheduler daemon invoking the collect and full weekly analyze/retention/alerts jobs."""
 
 from __future__ import annotations
 
@@ -8,9 +8,12 @@ import logging
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
+from analysis.pipeline import run_discovery_analysis
+from analysis.retention import run_retention_cleanup
 from app.config.settings import Settings, get_settings
+from collection.alerts import evaluate_and_dispatch_alerts
 from collection.collect import run_collect
-from jobs.__main__ import run_analyze_stub
+from persistence.corpus_repository import CorpusRepository
 from persistence.mongo import close_client, ensure_indexes, get_db
 
 logging.basicConfig(
@@ -28,10 +31,48 @@ async def _scheduled_collect() -> None:
     await ensure_indexes(db)
     job = await run_collect(settings, db)
     logger.info("Scheduled collect finished: status=%s", job.status)
+    alerts = await evaluate_and_dispatch_alerts(settings, db)
+    if alerts:
+        logger.info("Dispatched %d post-collect alerts", len(alerts))
 
 
 async def _scheduled_analyze() -> None:
-    await run_analyze_stub()
+    settings = get_settings()
+    db = get_db(settings)
+    await ensure_indexes(db)
+    repo = CorpusRepository(db)
+    watches = await repo.list_watches(active_only=True)
+    for watch in watches:
+        try:
+            res = await run_discovery_analysis(
+                settings,
+                db,
+                watch_slug=watch.slug,
+                run_trends=True,
+                use_llm=True,
+                output_path=f"reports/discovery-{watch.slug}.md",
+            )
+            logger.info(
+                "Scheduled analyze finished for %s: items=%d pains=%d opps=%d",
+                watch.slug,
+                res.total_items,
+                res.pain_signal_count,
+                len(res.opportunities),
+            )
+        except Exception as exc:
+            logger.exception("Scheduled analyze failed for %s: %s", watch.slug, exc)
+
+    try:
+        scrubbed, _ = await run_retention_cleanup(settings, db)
+        logger.info("Scheduled retention cleanup scrubbed %d expired items", scrubbed)
+    except Exception as exc:
+        logger.exception("Scheduled retention cleanup failed: %s", exc)
+
+    try:
+        alerts = await evaluate_and_dispatch_alerts(settings, db)
+        logger.info("Scheduled analyze dispatched %d alerts", len(alerts))
+    except Exception as exc:
+        logger.exception("Scheduled alert evaluation failed: %s", exc)
 
 
 def build_scheduler(settings: Settings) -> AsyncIOScheduler:

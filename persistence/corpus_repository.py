@@ -11,11 +11,15 @@ from pymongo import ReturnDocument, UpdateOne
 from pymongo.errors import DuplicateKeyError
 
 from persistence.models.corpus import (
+    AlertDoc,
+    ClusterMetricDoc,
     ConnectorRunStats,
     CursorDoc,
+    ExtractedPainDoc,
     ItemDoc,
     JobRunDoc,
     JobStatus,
+    PersistentClusterDoc,
     QuotaUsageDoc,
     WatchDoc,
 )
@@ -289,3 +293,234 @@ class CorpusRepository:
             raw["_id"] = str(raw["_id"])
             out.append(JobRunDoc.model_validate(raw))
         return out
+
+    # ------------------------------------------------------------------
+    # Part 2: extracted_pains (LLM extraction cache)
+    # ------------------------------------------------------------------
+    async def get_extracted_pains_by_hashes(
+        self, content_hashes: list[str], *, extractor_version: str, model: str
+    ) -> dict[str, ExtractedPainDoc]:
+        if not content_hashes:
+            return {}
+        out: dict[str, ExtractedPainDoc] = {}
+        cursor = self.db.extracted_pains.find(
+            {
+                "content_hash": {"$in": list(dict.fromkeys(content_hashes))},
+                "extractor_version": extractor_version,
+                "model": model,
+            }
+        )
+        async for raw in cursor:
+            raw["_id"] = str(raw["_id"])
+            doc = ExtractedPainDoc.model_validate(raw)
+            out[doc.content_hash] = doc
+        return out
+
+    async def upsert_extracted_pains(self, docs: list[ExtractedPainDoc]) -> int:
+        if not docs:
+            return 0
+        ops: list[UpdateOne] = []
+        for doc in docs:
+            payload = doc.model_dump(by_alias=True, exclude={"id"})
+            payload.pop("_id", None)
+            ops.append(
+                UpdateOne(
+                    {
+                        "content_hash": doc.content_hash,
+                        "extractor_version": doc.extractor_version,
+                        "model": doc.model,
+                    },
+                    {"$set": payload},
+                    upsert=True,
+                )
+            )
+        res = await self.db.extracted_pains.bulk_write(ops, ordered=False)
+        return int(res.upserted_count + res.modified_count)
+
+    # ------------------------------------------------------------------
+    # Part 2: pain_clusters & cluster_metrics (cross-week persistence)
+    # ------------------------------------------------------------------
+    async def upsert_persistent_cluster(
+        self, doc: PersistentClusterDoc
+    ) -> PersistentClusterDoc:
+        payload = doc.model_dump(by_alias=True, exclude={"id"})
+        payload.pop("_id", None)
+        first_seen = payload.pop("first_seen_at", utcnow())
+        res = await self.db.pain_clusters.find_one_and_update(
+            {"watch_slug": doc.watch_slug, "cluster_slug": doc.cluster_slug},
+            {
+                "$set": payload,
+                "$setOnInsert": {"first_seen_at": first_seen},
+            },
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+        res["_id"] = str(res["_id"])
+        return PersistentClusterDoc.model_validate(res)
+
+    async def get_persistent_cluster(
+        self, watch_slug: str, cluster_slug: str
+    ) -> PersistentClusterDoc | None:
+        raw = await self.db.pain_clusters.find_one(
+            {"watch_slug": watch_slug, "cluster_slug": cluster_slug}
+        )
+        if not raw:
+            return None
+        raw["_id"] = str(raw["_id"])
+        return PersistentClusterDoc.model_validate(raw)
+
+    async def list_persistent_clusters(
+        self, watch_slug: str, *, min_score: float = 0.0, limit: int = 50
+    ) -> list[PersistentClusterDoc]:
+        flt: dict[str, Any] = {"watch_slug": watch_slug}
+        if min_score > 0:
+            flt["latest_score"] = {"$gte": float(min_score)}
+        out: list[PersistentClusterDoc] = []
+        async for raw in (
+            self.db.pain_clusters.find(flt).sort("latest_score", -1).limit(limit)
+        ):
+            raw["_id"] = str(raw["_id"])
+            out.append(PersistentClusterDoc.model_validate(raw))
+        return out
+
+    async def upsert_cluster_metric(self, doc: ClusterMetricDoc) -> None:
+        payload = doc.model_dump(by_alias=True, exclude={"id"})
+        payload.pop("_id", None)
+        await self.db.cluster_metrics.update_one(
+            {
+                "watch_slug": doc.watch_slug,
+                "cluster_slug": doc.cluster_slug,
+                "week": doc.week,
+            },
+            {"$set": payload},
+            upsert=True,
+        )
+
+    async def list_cluster_metrics(
+        self, watch_slug: str, cluster_slug: str | None = None, *, limit: int = 52
+    ) -> list[ClusterMetricDoc]:
+        flt: dict[str, Any] = {"watch_slug": watch_slug}
+        if cluster_slug:
+            flt["cluster_slug"] = cluster_slug
+        out: list[ClusterMetricDoc] = []
+        async for raw in (
+            self.db.cluster_metrics.find(flt).sort("week", 1).limit(limit)
+        ):
+            raw["_id"] = str(raw["_id"])
+            out.append(ClusterMetricDoc.model_validate(raw))
+        return out
+
+    # ------------------------------------------------------------------
+    # Part 2: retention cleanup (180-day raw text scrub)
+    # ------------------------------------------------------------------
+    async def scrub_expired_raw_text(
+        self, *, older_than_days: int = 180, now: datetime | None = None
+    ) -> int:
+        ts = now or utcnow()
+        cutoff = ts - timedelta(days=max(1, older_than_days))
+        res = await self.db.items.update_many(
+            {
+                "collected_at": {"$lt": cutoff},
+                "raw_text_scrubbed_at": None,
+                "text": {"$ne": ""},
+            },
+            {
+                "$set": {
+                    "text": "",
+                    "raw_text_scrubbed_at": ts,
+                    "updated_at": ts,
+                }
+            },
+        )
+        return int(res.modified_count)
+
+    # ------------------------------------------------------------------
+    # Part 3: corpus read-only search (MCP server & deep-dive)
+    # ------------------------------------------------------------------
+    async def search_items(
+        self,
+        *,
+        watch_keys: list[str] | None = None,
+        query: str | None = None,
+        platform: str | None = None,
+        market: str | None = None,
+        kind: str | None = None,
+        limit: int = 20,
+    ) -> list[ItemDoc]:
+        import re
+
+        flt: dict[str, Any] = {}
+        if watch_keys:
+            flt["watch_ids"] = {"$in": watch_keys}
+        if platform:
+            flt["platform"] = platform
+        if market:
+            flt["market"] = market
+        if kind:
+            flt["kind"] = kind
+        if query and query.strip():
+            escaped = re.escape(query.strip())
+            flt["$or"] = [
+                {"text": {"$regex": escaped, "$options": "i"}},
+                {"title": {"$regex": escaped, "$options": "i"}},
+            ]
+        out: list[ItemDoc] = []
+        async for raw in (
+            self.db.items.find(flt).sort("published_at", -1).limit(max(1, min(limit, 200)))
+        ):
+            raw["_id"] = str(raw["_id"])
+            out.append(ItemDoc.model_validate(raw))
+        return out
+
+    # ------------------------------------------------------------------
+    # Part 4: alerts & cursor health
+    # ------------------------------------------------------------------
+    async def list_paused_cursors(self, now: datetime | None = None) -> list[CursorDoc]:
+        ts = now or utcnow()
+        out: list[CursorDoc] = []
+        async for raw in self.db.cursors.find({"paused_until": {"$gt": ts}}):
+            raw["_id"] = str(raw["_id"])
+            out.append(CursorDoc.model_validate(raw))
+        return out
+
+    async def create_alert_if_new(self, doc: AlertDoc) -> tuple[AlertDoc, bool]:
+        payload = doc.model_dump(by_alias=True, exclude={"id"})
+        payload.pop("_id", None)
+        try:
+            res = await self.db.alerts.insert_one(payload)
+            payload["_id"] = str(res.inserted_id)
+            return AlertDoc.model_validate(payload), True
+        except DuplicateKeyError:
+            existing = await self.db.alerts.find_one({"alert_key": doc.alert_key})
+            assert existing is not None
+            existing["_id"] = str(existing["_id"])
+            return AlertDoc.model_validate(existing), False
+
+    async def list_alerts(
+        self, *, watch_slug: str | None = None, unacknowledged_only: bool = False, limit: int = 50
+    ) -> list[AlertDoc]:
+        flt: dict[str, Any] = {}
+        if watch_slug:
+            flt["watch_slug"] = watch_slug
+        if unacknowledged_only:
+            flt["acknowledged"] = False
+        out: list[AlertDoc] = []
+        async for raw in (
+            self.db.alerts.find(flt).sort("created_at", -1).limit(max(1, min(limit, 200)))
+        ):
+            raw["_id"] = str(raw["_id"])
+            out.append(AlertDoc.model_validate(raw))
+        return out
+
+    async def acknowledge_alert(self, alert_id: str) -> AlertDoc | None:
+        if not ObjectId.is_valid(alert_id):
+            return None
+        res = await self.db.alerts.find_one_and_update(
+            {"_id": ObjectId(alert_id)},
+            {"$set": {"acknowledged": True}},
+            return_document=ReturnDocument.AFTER,
+        )
+        if not res:
+            return None
+        res["_id"] = str(res["_id"])
+        return AlertDoc.model_validate(res)

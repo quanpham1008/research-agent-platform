@@ -63,8 +63,8 @@ def render_discovery_report(
         f"- **Chế độ trích xuất:** `{extraction_mode}`"
         + (
             " *(tất định theo lexicon đa ngôn ngữ + review 1–5★ + kiểm chứng Google Trends live; có thể chạy thêm tầng LLM trong giờ mở AI gateway 05:45–17:30 VN)*"
-            if extraction_mode != "llm"
-            else ""
+            if not extraction_mode.startswith("llm")
+            else " *(đã trích xuất theo lô bằng LLM kèm kiểm chứng trích dẫn nguyên văn & embedding)*"
         ),
         "",
         "---",
@@ -342,6 +342,21 @@ def render_discovery_report(
     for idx, opp in enumerate(opportunities[:5], start=1):
         c = opp.cluster
         sat_str = f"{opp.satisfaction:.2f}/10" if opp.satisfaction is not None else "unknown"
+        weeks_disp = (
+            max(c.weeks_active, opp.persistence.weeks_active)
+            if opp.persistence is not None
+            else c.weeks_active
+        )
+        persist_str = (
+            f" · Trạng thái chuỗi thời gian: `{opp.persistence.trend_status}`"
+            + (
+                f" ({opp.persistence.growth_pct:+.1f}%)"
+                if opp.persistence.growth_pct is not None
+                else ""
+            )
+            if opp.persistence is not None
+            else ""
+        )
         lines.extend(
             [
                 f"### 6.{idx}. {c.title} — `{opp.verdict}` ({opp.total_score:.1f}/100)",
@@ -350,7 +365,7 @@ def render_discovery_report(
                 "",
                 "**Chỉ số định lượng:**",
                 f"- **Tần suất & Chống nhiễu:** {c.capped_mentions} đề cập hợp lệ (từ {c.total_raw_mentions} thô, trần ≤3/tác giả), **{c.unique_authors} tác giả duy nhất** trên **{len(c.platforms)} nền tảng** (`{', '.join(c.platforms)}`), thị trường `{', '.join(m.upper() for m in c.markets)}`.",
-                f"- **Cơ cấu nguồn:** {c.review_1_3_count} review 1–3★ từ App Store/Google Play · {c.social_count} thảo luận mạng xã hội/web · {c.weeks_active} tuần có dữ liệu.",
+                f"- **Cơ cấu nguồn:** {c.review_1_3_count} review 1–3★ từ App Store/Google Play · {c.social_count} thảo luận mạng xã hội/web · {weeks_disp} tuần có dữ liệu{persist_str}.",
                 f"- **Thành phần điểm:** Importance `{opp.importance}/10` · Satisfaction `{sat_str}` · ODI `{opp.odi_score}/20` · WTP `{opp.wtp_norm}` (explicit={c.wtp_explicit_count}, implicit={c.wtp_implicit_count}) · Trend `{opp.trend_norm}` · Feasibility `{opp.feasibility_norm}`.",
                 (
                     f"- **Từ khóa đặc thù nổi bật trong cụm (TF-IDF):** `{'`, `'.join(c.top_terms)}`"

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
+from analysis.deep_dive import run_deep_dive
 from app.config.settings import Settings, get_settings
 from collection.watch_service import expand_watch_keywords
 from connectors.registry import build_default_registry
@@ -144,4 +145,76 @@ async def get_watch_report(
         "pain_signal_count": doc.get("pain_signal_count", 0),
         "opportunity_count": doc.get("opportunity_count", 0),
         "markdown": doc.get("markdown", ""),
+    }
+
+
+@router.get("/{slug}/opportunities")
+async def list_watch_opportunities(
+    slug: str,
+    repo: Annotated[CorpusRepository, Depends(get_corpus_repo)],
+    min_score: float = Query(default=0.0, ge=0.0, le=100.0),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> list[dict]:
+    watch = await repo.get_watch_by_slug(slug)
+    if not watch:
+        raise HTTPException(status_code=404, detail="Watch not found")
+    clusters = await repo.list_persistent_clusters(slug, min_score=min_score, limit=limit)
+    return [c.model_dump(by_alias=True, mode="json") for c in clusters]
+
+
+@router.get("/{slug}/clusters/{cluster_slug}")
+async def get_watch_cluster_detail(
+    slug: str,
+    cluster_slug: str,
+    repo: Annotated[CorpusRepository, Depends(get_corpus_repo)],
+) -> dict:
+    cluster = await repo.get_persistent_cluster(slug, cluster_slug)
+    if not cluster:
+        raise HTTPException(status_code=404, detail="Cluster not found")
+    metrics = await repo.list_cluster_metrics(slug, cluster_slug, limit=52)
+    return {
+        "cluster": cluster.model_dump(by_alias=True, mode="json"),
+        "weekly_metrics": [m.model_dump(by_alias=True, mode="json") for m in metrics],
+    }
+
+
+class DeepDiveRequest(BaseModel):
+    cluster_slug: str | None = None
+    use_llm: bool = True
+    run_trends: bool = False
+
+
+@router.post("/{slug}/deep-dive")
+async def create_watch_deep_dive(
+    slug: str,
+    body: DeepDiveRequest,
+    settings: Annotated[Settings, Depends(get_watch_settings)],
+    repo: Annotated[CorpusRepository, Depends(get_corpus_repo)],
+) -> dict:
+    try:
+        res = await run_deep_dive(
+            settings,
+            repo.db,
+            watch_slug=slug,
+            cluster_slug=body.cluster_slug,
+            use_llm=body.use_llm,
+            run_trends=body.run_trends,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {
+        "watch_slug": res.watch_slug,
+        "cluster_slug": res.cluster_slug,
+        "cluster_title": res.cluster_title,
+        "mode": res.mode,
+        "score": res.opportunity.total_score,
+        "verdict": res.opportunity.verdict,
+        "citation_audit": {
+            "passed": res.citation_audit.passed,
+            "verified_count": len(res.citation_audit.verified_citations),
+            "dropped_count": res.citation_audit.dropped_count,
+            "dropped_reasons": res.citation_audit.dropped_reasons,
+        },
+        "markdown": res.markdown,
+        "generated_at": res.generated_at.isoformat(),
     }

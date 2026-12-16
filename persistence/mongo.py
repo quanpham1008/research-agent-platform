@@ -57,6 +57,7 @@ async def ensure_corpus_indexes(db: AsyncIOMotorDatabase) -> None:
     )
     await db.items.create_index("watch_ids")
     await db.items.create_index("content_hash")
+    await db.items.create_index("collected_at")
     await db.items.create_index([("platform", 1), ("kind", 1), ("published_at", -1)])
 
     await db.cursors.create_index(
@@ -66,6 +67,27 @@ async def ensure_corpus_indexes(db: AsyncIOMotorDatabase) -> None:
         [("connector", 1), ("period", 1)], unique=True
     )
     await db.job_runs.create_index([("started_at", -1)])
+
+    # Part 2-4 collections
+    await db.extracted_pains.create_index(
+        [("content_hash", 1), ("extractor_version", 1), ("model", 1)], unique=True
+    )
+    await db.extracted_pains.create_index("item_id")
+
+    await db.pain_clusters.create_index(
+        [("watch_slug", 1), ("cluster_slug", 1)], unique=True
+    )
+    await db.pain_clusters.create_index([("watch_slug", 1), ("latest_score", -1)])
+
+    await db.cluster_metrics.create_index(
+        [("watch_slug", 1), ("cluster_slug", 1), ("week", 1)], unique=True
+    )
+    await db.cluster_metrics.create_index([("watch_slug", 1), ("week", -1)])
+
+    await db.discovery_reports.create_index([("watch_slug", 1), ("generated_at", -1)])
+
+    await db.alerts.create_index("alert_key", unique=True)
+    await db.alerts.create_index([("created_at", -1)])
 
 
 async def close_client() -> None:

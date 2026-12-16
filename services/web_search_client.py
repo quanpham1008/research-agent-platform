@@ -30,7 +30,7 @@ async def web_search(
     Returns [{title, url, snippet}, ...].
     """
     cache = cache or TTLCache(ttl_seconds=settings.http_cache_ttl_seconds)
-    brave_key = os.environ.get("BRAVE_API_KEY")
+    brave_key = settings.brave_api_key or os.environ.get("BRAVE_API_KEY")
     if not brave_key:
         logger.info("No BRAVE_API_KEY; web search disabled")
         return []

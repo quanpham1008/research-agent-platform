@@ -161,6 +161,7 @@ class PainCluster:
     platform_hint_counts: dict[str, int]
     top_terms: list[str] = field(default_factory=list)
     top_quotes: list[EvidenceQuote] = field(default_factory=list)
+    signals: list[PainSignal] = field(default_factory=list, repr=False)
 
 
 @dataclass
@@ -339,6 +340,7 @@ def _build_cluster(
         platform_hint_counts=dict(hint_counts),
         top_terms=_extract_top_terms(capped),
         top_quotes=quotes,
+        signals=capped,
     )
 
 

@@ -8,6 +8,7 @@ from typing import Sequence
 
 from analysis.cluster import CompetitorAppProfile, PainCluster
 from analysis.google_trends import TrendCheck
+from analysis.persistence_tracker import ClusterPersistenceSummary
 
 
 @dataclass
@@ -43,6 +44,7 @@ class ScoredOpportunity:
     trends: list[TrendCheck] = field(default_factory=list)
     app_vs_web: AppVsWebVerdict | None = None
     reliability: ReliabilityAudit | None = None
+    persistence: ClusterPersistenceSummary | None = None
 
 
 def evaluate_app_vs_web(cluster: PainCluster) -> AppVsWebVerdict:
@@ -91,6 +93,7 @@ def _audit_reliability(
     trends: Sequence[TrendCheck],
     *,
     extraction_mode: str,
+    persistence: ClusterPersistenceSummary | None = None,
 ) -> ReliabilityAudit:
     passed: list[str] = []
     flags: list[str] = []
@@ -156,11 +159,34 @@ def _audit_reliability(
         flags.append("Chưa có bằng chứng sẵn sàng trả tiền (WTP) rõ ràng")
 
     # 6. Multi-week persistence & extraction transparency
-    if cluster.weeks_active < 3:
+    weeks_active = (
+        max(cluster.weeks_active, persistence.weeks_active)
+        if persistence is not None
+        else cluster.weeks_active
+    )
+    if persistence is not None and persistence.trend_status == "spike":
         flags.append(
-            f"Mới tích lũy qua {cluster.weeks_active} tuần (chụp cắt ngang ban đầu) — cần chạy cron 3–4 tuần để xác nhận xu hướng bền vững"
+            "Tín hiệu tập trung bất thường trong 1 tuần (spike) — có nguy cơ hiệu ứng viral nhất thời"
         )
-    if extraction_mode != "llm":
+    elif weeks_active >= 3:
+        passed.append(
+            f"Cụm bền vững qua {weeks_active} tuần liên tiếp"
+            + (
+                f" (tăng trưởng {persistence.growth_pct:+.1f}%)"
+                if persistence and persistence.growth_pct is not None
+                else ""
+            )
+        )
+        points += 10
+    else:
+        flags.append(
+            f"Mới tích lũy qua {weeks_active} tuần (chụp cắt ngang ban đầu) — cần chạy cron 3–4 tuần để xác nhận xu hướng bền vững"
+        )
+
+    if extraction_mode.startswith("llm"):
+        passed.append(f"Đã trích xuất & xác minh trích dẫn bằng LLM ({extraction_mode})")
+        points += 5
+    else:
         flags.append(
             "Chế độ trích xuất hiện tại là heuristic/lexicon (AI gateway ngoài giờ mở) — nên chạy lại phân tích LLM trong giờ 05:45–17:30 VN để tinh lọc câu pain"
         )
@@ -193,6 +219,7 @@ def score_cluster(
     trends: Sequence[TrendCheck],
     *,
     extraction_mode: str = "heuristic_lexicon",
+    persistence: ClusterPersistenceSummary | None = None,
 ) -> ScoredOpportunity:
     """Compute ODI-inspired multiplicative opportunity score + App/Web + Confidence Audit."""
     # Importance (0..10): severity + log unique authors + platform diversity + multi-market
@@ -237,6 +264,15 @@ def score_cluster(
         wtp_norm = 0.25
 
     trend_norm = _trend_norm_from_checks(trends)
+    if persistence is not None:
+        if persistence.trend_status == "rising":
+            trend_norm = round(min(1.0, trend_norm * 0.7 + 0.95 * 0.3), 2)
+        elif persistence.trend_status == "persistent":
+            trend_norm = round(min(1.0, trend_norm * 0.75 + 0.85 * 0.25), 2)
+        elif persistence.trend_status == "spike":
+            trend_norm = round(max(0.25, trend_norm * 0.75), 2)
+        elif persistence.trend_status == "declining":
+            trend_norm = round(max(0.30, trend_norm * 0.82), 2)
 
     # Solo-builder feasibility proxy (penalize heavy automation/external integrations slightly)
     if cluster.slug in ("bank-sms-auto-import", "automation-smart-features"):
@@ -258,7 +294,9 @@ def score_cluster(
         1,
     )
 
-    audit = _audit_reliability(cluster, trends, extraction_mode=extraction_mode)
+    audit = _audit_reliability(
+        cluster, trends, extraction_mode=extraction_mode, persistence=persistence
+    )
     app_vs_web = evaluate_app_vs_web(cluster)
 
     if total >= 62.0 and audit.confidence in ("HIGH", "MEDIUM"):
@@ -282,4 +320,5 @@ def score_cluster(
         trends=list(trends),
         app_vs_web=app_vs_web,
         reliability=audit,
+        persistence=persistence,
     )
