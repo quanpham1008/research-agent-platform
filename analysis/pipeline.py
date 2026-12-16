@@ -125,6 +125,9 @@ async def run_discovery_analysis(
                         trend_calls += 1
                 trends_by_slug[cl.slug] = checks
 
+        latest_cal = await repo.get_latest_scoring_calibration()
+        cal_weights = latest_cal.weights if latest_cal and latest_cal.weights else None
+
         opportunities = [
             score_cluster(
                 cl,
@@ -132,6 +135,7 @@ async def run_discovery_analysis(
                 trends_by_slug.get(cl.slug, []),
                 extraction_mode=extraction_mode,
                 persistence=persistence_by_slug.get(cl.slug),
+                weights=cal_weights,
             )
             for cl in clusters
         ]

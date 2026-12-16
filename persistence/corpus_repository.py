@@ -19,8 +19,10 @@ from persistence.models.corpus import (
     ItemDoc,
     JobRunDoc,
     JobStatus,
+    OpportunityReviewDoc,
     PersistentClusterDoc,
     QuotaUsageDoc,
+    ScoringCalibrationDoc,
     WatchDoc,
 )
 from persistence.models.documents import utcnow
@@ -524,3 +526,52 @@ class CorpusRepository:
             return None
         res["_id"] = str(res["_id"])
         return AlertDoc.model_validate(res)
+
+    # ------------------------------------------------------------------
+    # HITL Opportunity Reviews & Scoring Calibration
+    # ------------------------------------------------------------------
+    async def upsert_opportunity_review(
+        self, doc: OpportunityReviewDoc
+    ) -> OpportunityReviewDoc:
+        payload = doc.model_dump(by_alias=True, exclude={"id"})
+        payload.pop("_id", None)
+        res = await self.db.opportunity_reviews.find_one_and_update(
+            {"watch_slug": doc.watch_slug, "cluster_slug": doc.cluster_slug},
+            {"$set": payload},
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+        res["_id"] = str(res["_id"])
+        return OpportunityReviewDoc.model_validate(res)
+
+    async def list_opportunity_reviews(
+        self, *, watch_slug: str | None = None, limit: int = 200
+    ) -> list[OpportunityReviewDoc]:
+        flt: dict[str, Any] = {"watch_slug": watch_slug} if watch_slug else {}
+        out: list[OpportunityReviewDoc] = []
+        async for raw in (
+            self.db.opportunity_reviews.find(flt)
+            .sort("reviewed_at", -1)
+            .limit(max(1, min(limit, 500)))
+        ):
+            raw["_id"] = str(raw["_id"])
+            out.append(OpportunityReviewDoc.model_validate(raw))
+        return out
+
+    async def save_scoring_calibration(
+        self, doc: ScoringCalibrationDoc
+    ) -> ScoringCalibrationDoc:
+        payload = doc.model_dump(by_alias=True, exclude={"id"})
+        payload.pop("_id", None)
+        res = await self.db.scoring_calibrations.insert_one(payload)
+        payload["_id"] = str(res.inserted_id)
+        return ScoringCalibrationDoc.model_validate(payload)
+
+    async def get_latest_scoring_calibration(self) -> ScoringCalibrationDoc | None:
+        raw = await self.db.scoring_calibrations.find_one(
+            {}, sort=[("created_at", -1)]
+        )
+        if not raw:
+            return None
+        raw["_id"] = str(raw["_id"])
+        return ScoringCalibrationDoc.model_validate(raw)

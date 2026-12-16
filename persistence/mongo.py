@@ -89,6 +89,13 @@ async def ensure_corpus_indexes(db: AsyncIOMotorDatabase) -> None:
     await db.alerts.create_index("alert_key", unique=True)
     await db.alerts.create_index([("created_at", -1)])
 
+    # HITL review & weight calibration
+    await db.opportunity_reviews.create_index(
+        [("watch_slug", 1), ("cluster_slug", 1)], unique=True
+    )
+    await db.opportunity_reviews.create_index([("reviewed_at", -1)])
+    await db.scoring_calibrations.create_index([("created_at", -1)])
+
 
 async def close_client() -> None:
     global _client

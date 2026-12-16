@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import math
 from typing import Sequence
 
+from analysis.calibration import DEFAULT_SCORING_WEIGHTS, normalize_weights
 from analysis.cluster import CompetitorAppProfile, PainCluster
 from analysis.google_trends import TrendCheck
 from analysis.persistence_tracker import ClusterPersistenceSummary
@@ -220,6 +221,7 @@ def score_cluster(
     *,
     extraction_mode: str = "heuristic_lexicon",
     persistence: ClusterPersistenceSummary | None = None,
+    weights: dict[str, float] | None = None,
 ) -> ScoredOpportunity:
     """Compute ODI-inspired multiplicative opportunity score + App/Web + Confidence Audit."""
     # Importance (0..10): severity + log unique authors + platform diversity + multi-market
@@ -282,15 +284,16 @@ def score_cluster(
     else:
         feasibility_norm = 0.88
 
-    # Multiplicative formula from research report:
-    # Score = 100 * ODI^0.35 * Freq^0.15 * WTP^0.20 * Trend^0.10 * Feasibility^0.20
+    # Multiplicative formula (supports human-calibrated weights or default prior):
+    # Score = 100 * ODI^w_odi * Freq^w_freq * WTP^w_wtp * Trend^w_trend * Feasibility^w_feas
+    w = normalize_weights(weights) if weights else DEFAULT_SCORING_WEIGHTS
     total = round(
         100.0
-        * (odi_norm ** 0.35)
-        * (freq_norm ** 0.15)
-        * (wtp_norm ** 0.20)
-        * (trend_norm ** 0.10)
-        * (feasibility_norm ** 0.20),
+        * (odi_norm ** w["odi"])
+        * (freq_norm ** w["freq"])
+        * (wtp_norm ** w["wtp"])
+        * (trend_norm ** w["trend"])
+        * (feasibility_norm ** w["feasibility"]),
         1,
     )
 

@@ -201,6 +201,13 @@ async def persist_scored_clusters(
             markets=list(cl.markets),
             latest_score=opp.total_score,
             latest_verdict=opp.verdict,
+            feature_snapshot={
+                "odi": round(max(0.05, min(1.0, opp.odi_score / 20.0)), 4),
+                "freq": float(opp.freq_norm),
+                "wtp": float(opp.wtp_norm),
+                "trend": float(opp.trend_norm),
+                "feasibility": float(opp.feasibility_norm),
+            },
             growth_pct=summary.growth_pct,
             trend_status=summary.trend_status,  # type: ignore[arg-type]
             updated_at=ts,

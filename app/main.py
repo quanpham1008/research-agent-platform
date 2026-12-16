@@ -8,7 +8,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.jobs import router as jobs_router
+from app.api.reviews import router as reviews_router
 from app.api.routes import router
+from app.api.ui import router as ui_router
 from app.api.watches import router as watches_router
 from app.config.settings import get_settings
 from persistence.mongo import close_client, ensure_indexes, get_db
@@ -33,9 +35,11 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Research Agent Platform", lifespan=lifespan)
+app.include_router(ui_router)
 app.include_router(router)
 app.include_router(watches_router)
 app.include_router(jobs_router)
+app.include_router(reviews_router)
 
 
 @app.get("/health")

@@ -49,12 +49,14 @@ python -m jobs alerts [--watch <slug>]
 python -m mcp_server
 ```
 
-## REST API
+## Web UI & REST API
 
 ```bash
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
+- **Web UI Dashboard:** `http://localhost:8080/ui` (via `docker compose up -d`, configurable via `API_PORT`) or `http://localhost:8000/ui` (local `uvicorn`) — watch switcher, HITL Approve/Watch/Reject opportunity queue, weight calibration, one-click deep-dive with citation audit, discovery report viewer, alerts/quota, niche scout
+- **HITL Reviews & Calibration:** `POST/GET /api/reviews`, `POST /api/reviews/calibrate`, `GET /api/reviews/calibration`
 - **Watches & Discovery:** `POST/GET /api/watches`, `GET/PATCH /api/watches/{slug}`, `GET /api/watches/{slug}/report`, `GET /api/watches/{slug}/opportunities`, `GET /api/watches/{slug}/clusters/{cluster_slug}`, `POST /api/watches/{slug}/deep-dive`
 - **Jobs, Quota & Alerts:** `POST /api/jobs/collect`, `POST /api/jobs/analyze`, `POST /api/jobs/cleanup`, `POST /api/jobs/scout`, `GET /api/jobs`, `GET /api/quota`, `GET /api/alerts`, `POST /api/alerts/{alert_id}/ack`
 - **Legacy single-run pipeline:** `POST /api/research`, `GET /api/runs/{run_id}`, `GET /api/runs/{run_id}/report`

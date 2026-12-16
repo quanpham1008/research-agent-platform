@@ -186,6 +186,7 @@ class PersistentClusterDoc(BaseModel):
     markets: list[str] = Field(default_factory=list)
     latest_score: float = 0.0
     latest_verdict: str = "REVIEW"
+    feature_snapshot: dict[str, float] = Field(default_factory=dict)
     growth_pct: float | None = None
     trend_status: Literal[
         "emerging", "rising", "persistent", "steady", "declining", "spike"
@@ -228,6 +229,38 @@ class AlertDoc(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
     delivered_channels: list[str] = Field(default_factory=list)
     acknowledged: bool = False
+    created_at: datetime = Field(default_factory=utcnow)
+
+    model_config = {"populate_by_name": True}
+
+
+ReviewLabel = Literal["approve", "watch", "reject"]
+
+
+class OpportunityReviewDoc(BaseModel):
+    """opportunity_reviews collection — human-in-the-loop labels for weight calibration."""
+
+    id: str | None = Field(default=None, alias="_id")
+    watch_slug: str
+    cluster_slug: str
+    label: ReviewLabel
+    note: str = ""
+    score_at_review: float = 0.0
+    feature_snapshot: dict[str, float] = Field(default_factory=dict)
+    reviewed_at: datetime = Field(default_factory=utcnow)
+
+    model_config = {"populate_by_name": True}
+
+
+class ScoringCalibrationDoc(BaseModel):
+    """scoring_calibrations collection — learned opportunity scoring weights."""
+
+    id: str | None = Field(default=None, alias="_id")
+    weights: dict[str, float] = Field(default_factory=dict)
+    sample_count: int = 0
+    approved_count: int = 0
+    rejected_count: int = 0
+    method: str = "default_prior"
     created_at: datetime = Field(default_factory=utcnow)
 
     model_config = {"populate_by_name": True}
