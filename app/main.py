@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api.governance import router as governance_router
 from app.api.jobs import router as jobs_router
 from app.api.reviews import router as reviews_router
 from app.api.routes import router
@@ -40,6 +41,7 @@ app.include_router(router)
 app.include_router(watches_router)
 app.include_router(jobs_router)
 app.include_router(reviews_router)
+app.include_router(governance_router)
 
 
 @app.get("/health")

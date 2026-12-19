@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 import logging
 from typing import Any
@@ -10,12 +11,17 @@ import httpx
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from analysis.persistence_tracker import iso_week_key
+from analysis.validation_gate import ValidationDecision
 from app.config.settings import Settings
 from collection.quota import period_key
 from connectors.registry import build_default_registry
 from persistence.corpus_repository import CorpusRepository
 from persistence.models.corpus import AlertDoc
 from persistence.models.documents import utcnow
+from persistence.models.studio_governance import (
+    FinopsSnapshotDoc,
+    ValidationExperimentDoc,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +68,9 @@ async def _deliver_alert(
                 if resp.status_code < 400:
                     delivered.append("telegram")
             except httpx.HTTPError as exc:
-                logger.warning("Alert Telegram delivery failed: %s", exc)
+                logger.warning(
+                    "Alert Telegram delivery failed (%s)", type(exc).__name__
+                )
     finally:
         if own_client:
             await client.aclose()
@@ -203,3 +211,234 @@ async def evaluate_and_dispatch_alerts(
         created_alerts.append(saved)
 
     return created_alerts
+
+
+def _bucket_15m_key(ts: datetime) -> str:
+    return f"{ts.strftime('%Y-%m-%dT%H')}:{ts.minute // 15 * 15:02d}"
+
+
+async def _persist_and_deliver_candidates(
+    candidates: Sequence[AlertDoc],
+    settings: Settings,
+    db: AsyncIOMotorDatabase,
+    *,
+    http_client: httpx.AsyncClient | None = None,
+) -> list[AlertDoc]:
+    repo = CorpusRepository(db)
+    created_alerts: list[AlertDoc] = []
+    for cand in candidates:
+        saved, is_new = await repo.create_alert_if_new(cand)
+        if not is_new:
+            continue
+        channels = await _deliver_alert(saved, settings, http_client=http_client)
+        if channels:
+            await db.alerts.update_one(
+                {"alert_key": saved.alert_key},
+                {"$set": {"delivered_channels": channels}},
+            )
+            saved.delivered_channels = channels
+        created_alerts.append(saved)
+    return created_alerts
+
+
+async def evaluate_and_dispatch_finops_alerts(
+    settings: Settings,
+    db: AsyncIOMotorDatabase,
+    snapshots: Sequence[FinopsSnapshotDoc],
+    anomalies: Sequence[dict[str, Any]] = (),
+    *,
+    now: datetime | None = None,
+    http_client: httpx.AsyncClient | None = None,
+    include_weekly_digest: bool = False,
+) -> list[AlertDoc]:
+    """Evaluate FinOps circuit-breaker anomalies, margin/override breaches & weekly studio digest.
+
+    Deduplicates via MongoDB unique `alert_key`:
+    - `finops_anomaly:{app_id}:{bucket_15m}` (severity="high")
+    - `finops_margin_breach:{app_id}:{iso_day}` (severity="high")
+    - `finops_override_breach:{app_id}:{iso_day}` (severity="high")
+    - `studio_weekly_digest:{iso_week}` (severity="info")
+    """
+    ts = now or utcnow()
+    bucket_15m = _bucket_15m_key(ts)
+    iso_day = ts.strftime("%Y-%m-%d")
+    iso_week = iso_week_key(ts)
+
+    candidates: list[AlertDoc] = []
+
+    # 1. 15-minute AI token burn circuit breaker anomalies
+    for anom in anomalies:
+        if not isinstance(anom, dict) or not anom.get("breached"):
+            continue
+        app_id = str(anom.get("app_id") or "").strip()
+        if not app_id:
+            continue
+        raw_items = anom.get("anomalies") or []
+        sanitized_items = [
+            {
+                "type": str(item.get("type", "")),
+                "spend_usd": item.get("spend_usd"),
+                "threshold_usd": item.get("threshold_usd"),
+            }
+            for item in raw_items
+            if isinstance(item, dict)
+        ]
+        summary_parts = [
+            f"{it['type']}=${it['spend_usd']} (limit ${it['threshold_usd']})"
+            for it in sanitized_items
+        ]
+        detail = "; ".join(summary_parts) if summary_parts else "spend threshold breached"
+        candidates.append(
+            AlertDoc(
+                alert_key=f"finops_anomaly:{app_id}:{bucket_15m}",
+                kind="finops_anomaly",
+                severity="high",
+                title=f"FinOps AI burn anomaly: {app_id}",
+                message=(
+                    f"Circuit breaker triggered for `{app_id}` in window {bucket_15m}: "
+                    f"{detail}."
+                ),
+                payload={
+                    "app_id": app_id,
+                    "bucket_15m": bucket_15m,
+                    "app_hourly_cost_usd": anom.get("app_hourly_cost_usd"),
+                    "anomalies": sanitized_items,
+                },
+                created_at=ts,
+            )
+        )
+
+    # 2. Per-app margin & override rate breaches
+    for snap in snapshots:
+        margin_breach = (snap.net_revenue_usd > 0 and snap.gross_margin_pct < 60.0) or (
+            snap.status == "RE-ARCHITECT"
+            and "gross_margin_below_60pct" in (snap.reasons or [])
+        )
+        if margin_breach:
+            candidates.append(
+                AlertDoc(
+                    alert_key=f"finops_margin_breach:{snap.app_id}:{iso_day}",
+                    kind="finops_margin_breach",
+                    severity="high",
+                    title=f"FinOps margin breach ({snap.gross_margin_pct:.1f}%): {snap.app_id}",
+                    message=(
+                        f"App `{snap.app_id}` gross margin is {snap.gross_margin_pct:.1f}% (< 60%) "
+                        f"with net revenue ${snap.net_revenue_usd:.2f}, AI cost ${snap.ai_cost_usd:.2f}, "
+                        f"status={snap.status}."
+                    ),
+                    payload={
+                        "app_id": snap.app_id,
+                        "status": snap.status,
+                        "gross_margin_pct": snap.gross_margin_pct,
+                        "net_revenue_usd": snap.net_revenue_usd,
+                        "ai_cost_usd": snap.ai_cost_usd,
+                    },
+                    created_at=ts,
+                )
+            )
+
+        if snap.override_rate_pct > 35.0:
+            candidates.append(
+                AlertDoc(
+                    alert_key=f"finops_override_breach:{snap.app_id}:{iso_day}",
+                    kind="finops_override_breach",
+                    severity="high",
+                    title=f"FinOps override breach ({snap.override_rate_pct:.1f}%): {snap.app_id}",
+                    message=(
+                        f"App `{snap.app_id}` AI override rate reached {snap.override_rate_pct:.1f}% "
+                        f"(> 35%, status={snap.status})."
+                    ),
+                    payload={
+                        "app_id": snap.app_id,
+                        "status": snap.status,
+                        "override_rate_pct": snap.override_rate_pct,
+                    },
+                    created_at=ts,
+                )
+            )
+
+    # 3. Weekly Sunday studio portfolio digest
+    if include_weekly_digest and snapshots:
+        lines = [
+            (
+                f"- {s.app_id} [{s.status}]: orders={s.paid_orders_count}, "
+                f"net=${s.net_revenue_usd:.2f}, ai_cost=${s.ai_cost_usd:.2f}, "
+                f"margin={s.gross_margin_pct:.1f}%, override={s.override_rate_pct:.1f}%, "
+                f"share={s.share_rate_pct:.1f}%"
+            )
+            for s in snapshots
+        ]
+        candidates.append(
+            AlertDoc(
+                alert_key=f"studio_weekly_digest:{iso_week}",
+                kind="studio_weekly_digest",
+                severity="info",
+                title=f"Studio Weekly FinOps Digest ({iso_week})",
+                message="\n".join(lines),
+                payload={
+                    "iso_week": iso_week,
+                    "app_count": len(snapshots),
+                    "apps": [
+                        {
+                            "app_id": s.app_id,
+                            "status": s.status,
+                            "paid_orders_count": s.paid_orders_count,
+                            "net_revenue_usd": s.net_revenue_usd,
+                            "ai_cost_usd": s.ai_cost_usd,
+                            "gross_margin_pct": s.gross_margin_pct,
+                            "override_rate_pct": s.override_rate_pct,
+                            "share_rate_pct": s.share_rate_pct,
+                        }
+                        for s in snapshots
+                    ],
+                },
+                created_at=ts,
+            )
+        )
+
+    return await _persist_and_deliver_candidates(
+        candidates, settings, db, http_client=http_client
+    )
+
+
+async def dispatch_validation_decision_alert(
+    settings: Settings,
+    db: AsyncIOMotorDatabase,
+    exp: ValidationExperimentDoc,
+    decision: ValidationDecision,
+    *,
+    now: datetime | None = None,
+    http_client: httpx.AsyncClient | None = None,
+) -> AlertDoc | None:
+    """Dispatch a deduplicated Telegram/webhook alert when a 14-day experiment hits GO or KILL."""
+    if decision.status not in ("go", "kill"):
+        return None
+
+    ts = now or utcnow()
+    cand = AlertDoc(
+        alert_key=f"validation_decision:{exp.experiment_id}:{decision.status}",
+        kind="validation_decision",
+        severity="high",
+        watch_slug=exp.watch_slug,
+        title=f"14-Day Validation Gate {decision.status.upper()}: {exp.app_id}",
+        message=(
+            f"Experiment `{exp.experiment_id}` ({exp.app_id}, {exp.segment.upper()}/{exp.market.upper()}) "
+            f"flipped to {decision.status.upper()}: CTR={decision.ctr * 100:.1f}%, "
+            f"Intent={decision.intent_rate * 100:.1f}%, Presell={decision.presell_rate * 100:.1f}%, "
+            f"PaidOrders={exp.paid_orders}. Reasons: {', '.join(decision.reasons)}."
+        ),
+        payload={
+            "experiment_id": exp.experiment_id,
+            "app_id": exp.app_id,
+            "status": decision.status,
+            "ctr": round(decision.ctr, 4),
+            "intent_rate": round(decision.intent_rate, 4),
+            "presell_rate": round(decision.presell_rate, 4),
+            "reasons": list(decision.reasons),
+        },
+        created_at=ts,
+    )
+    created = await _persist_and_deliver_candidates(
+        [cand], settings, db, http_client=http_client
+    )
+    return created[0] if created else None

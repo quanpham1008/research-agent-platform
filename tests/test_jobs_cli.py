@@ -35,7 +35,7 @@ def test_scheduler_registers_collect_and_analyze_cron_jobs():
     )
     sched = build_scheduler(settings)
     jobs = {j.id: j for j in sched.get_jobs()}
-    assert set(jobs.keys()) == {"collect", "analyze"}
+    assert set(jobs.keys()) == {"collect", "analyze", "finops_hourly", "studio_weekly_digest"}
     assert str(sched.timezone) == "Asia/Ho_Chi_Minh"
     for job in jobs.values():
         assert str(job.trigger.timezone) == "Asia/Ho_Chi_Minh"

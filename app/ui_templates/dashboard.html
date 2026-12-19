@@ -60,9 +60,9 @@
       border: 1px solid var(--border);
       color: var(--muted);
     }
-    .pill.build, .pill.approve, .pill.rising, .pill.persistent { color: #34d399; border-color: rgba(16,185,129,0.4); background: rgba(16,185,129,0.12); }
-    .pill.review, .pill.watch, .pill.steady, .pill.emerging { color: #fbbf24; border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.12); }
-    .pill.skip, .pill.reject, .pill.spike, .pill.declining, .pill.high { color: #f87171; border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.12); }
+    .pill.build, .pill.approve, .pill.rising, .pill.persistent, .pill.go, .pill.scale { color: #34d399; border-color: rgba(16,185,129,0.4); background: rgba(16,185,129,0.12); }
+    .pill.review, .pill.watch, .pill.steady, .pill.emerging, .pill.validating, .pill.pivot, .pill.re-architect { color: #fbbf24; border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.12); }
+    .pill.skip, .pill.reject, .pill.spike, .pill.declining, .pill.high, .pill.kill { color: #f87171; border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.12); }
     .pill.info { color: #60a5fa; border-color: rgba(59,130,246,0.4); background: rgba(59,130,246,0.12); }
     .layout {
       display: grid;
@@ -341,12 +341,14 @@
         <button class="tab" data-tab="report" onclick="switchTab('report')">Báo cáo Discovery</button>
         <button class="tab" data-tab="alerts" onclick="switchTab('alerts')">Cảnh báo &amp; Quota</button>
         <button class="tab" data-tab="scout" onclick="switchTab('scout')">Niche Scout &amp; Jobs</button>
+        <button class="tab" data-tab="portfolio" onclick="switchTab('portfolio')">Portfolio FinOps &amp; 14-Day Experiments</button>
       </div>
 
       <section id="tab-opportunities"></section>
       <section id="tab-report" style="display:none;"></section>
       <section id="tab-alerts" style="display:none;"></section>
       <section id="tab-scout" style="display:none;"></section>
+      <section id="tab-portfolio" style="display:none;"></section>
     </main>
   </div>
 
@@ -400,6 +402,116 @@
     </div>
   </div>
 
+  <!-- Record Postmortem modal -->
+  <div class="modal-backdrop" id="postmortem-modal">
+    <div class="modal" style="max-width:540px;">
+      <div class="modal-header">
+        <h3 style="margin:0;font-size:16px;">Record Studio Postmortem</h3>
+        <button class="btn sm" onclick="closeModal('postmortem-modal')">Đóng</button>
+      </div>
+      <div class="form-row">
+        <label>App ID</label>
+        <input type="text" id="pm-app-id" placeholder="tarot-vn" />
+      </div>
+      <div class="form-row">
+        <label>Experiment ID (tùy chọn)</label>
+        <input type="text" id="pm-exp-id" placeholder="exp-tarot-vn-2026-12" />
+      </div>
+      <div class="form-row">
+        <label>Watch Slug</label>
+        <input type="text" id="pm-watch" placeholder="vn-healing-wellness" />
+      </div>
+      <div class="form-row">
+        <label>Cluster Slug</label>
+        <input type="text" id="pm-cluster" placeholder="tarot-overthinking" />
+      </div>
+      <div class="form-row">
+        <label>Outcome (Ground-Truth Calibration Label)</label>
+        <select id="pm-outcome">
+          <option value="scale">scale (label=1, 2.0x weight)</option>
+          <option value="kill">kill (label=0, 2.0x weight)</option>
+          <option value="pivot">pivot (learning only)</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Primary Failure or Win Reason</label>
+        <textarea id="pm-reason" rows="3" placeholder="What drove the outcome?"></textarea>
+      </div>
+      <div class="form-row">
+        <label>Lessons (mỗi dòng 1 bài học)</label>
+        <textarea id="pm-lessons" rows="3" placeholder="Lesson 1&#10;Lesson 2"></textarea>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button class="btn" onclick="closeModal('postmortem-modal')">Hủy</button>
+        <button class="btn primary" onclick="submitPostmortem()">Lưu Postmortem</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- New Validation Experiment modal -->
+  <div class="modal-backdrop" id="experiment-modal">
+    <div class="modal" style="max-width:540px;">
+      <div class="modal-header">
+        <h3 style="margin:0;font-size:16px;">New / Update 14-Day Experiment</h3>
+        <button class="btn sm" onclick="closeModal('experiment-modal')">Đóng</button>
+      </div>
+      <div class="form-row">
+        <label>Experiment ID</label>
+        <input type="text" id="ex-id" placeholder="exp-tarot-vn-2026-12" />
+      </div>
+      <div class="form-row">
+        <label>App ID</label>
+        <input type="text" id="ex-app-id" placeholder="tarot-vn" />
+      </div>
+      <div class="form-row">
+        <label>Watch Slug</label>
+        <input type="text" id="ex-watch" placeholder="vn-healing-wellness" />
+      </div>
+      <div class="form-row">
+        <label>Cluster Slug</label>
+        <input type="text" id="ex-cluster" placeholder="tarot-overthinking" />
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div class="form-row">
+          <label>Segment</label>
+          <select id="ex-segment">
+            <option value="b2c">B2C</option>
+            <option value="b2b">B2B</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Market</label>
+          <select id="ex-market">
+            <option value="vn">VN</option>
+            <option value="global">Global</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div class="form-row">
+          <label>Unique Visitors</label>
+          <input type="text" id="ex-visitors" value="0" />
+        </div>
+        <div class="form-row">
+          <label>CTA Clicks</label>
+          <input type="text" id="ex-clicks" value="0" />
+        </div>
+        <div class="form-row">
+          <label>Intent Conversions</label>
+          <input type="text" id="ex-intent" value="0" />
+        </div>
+        <div class="form-row">
+          <label>Paid Orders</label>
+          <input type="text" id="ex-orders" value="0" />
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button class="btn" onclick="closeModal('experiment-modal')">Hủy</button>
+        <button class="btn primary" onclick="submitExperiment()">Lưu Experiment</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
@@ -414,6 +526,9 @@
       calibration: null,
       activeTab: 'opportunities',
       scoutResults: null,
+      experiments: [],
+      postmortems: [],
+      finops: { configured: false, snapshots: [] },
     };
 
     function toast(msg) {
@@ -443,23 +558,27 @@
     function switchTab(tab) {
       state.activeTab = tab;
       document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-      ['opportunities', 'report', 'alerts', 'scout'].forEach(t => {
+      ['opportunities', 'report', 'alerts', 'scout', 'portfolio'].forEach(t => {
         document.getElementById('tab-' + t).style.display = (t === tab) ? 'block' : 'none';
       });
       if (tab === 'report') loadReport();
       if (tab === 'alerts') renderAlertsTab();
       if (tab === 'scout') renderScoutTab();
+      if (tab === 'portfolio') renderPortfolioTab();
     }
 
     async function refreshAll() {
       try {
-        const [watches, reviews, alerts, quotas, jobs, cal] = await Promise.all([
+        const [watches, reviews, alerts, quotas, jobs, cal, experiments, postmortems, finops] = await Promise.all([
           api('/api/watches'),
           api('/api/reviews'),
           api('/api/alerts?limit=50'),
           api('/api/quota'),
           api('/api/jobs?limit=20'),
           api('/api/reviews/calibration'),
+          api('/api/governance/experiments').catch(() => []),
+          api('/api/governance/postmortems').catch(() => []),
+          api('/api/governance/finops').catch(() => ({ configured: false, snapshots: [] })),
         ]);
         state.watches = watches;
         state.reviewsByKey = {};
@@ -468,6 +587,9 @@
         state.quotas = quotas;
         state.jobs = jobs;
         state.calibration = cal;
+        state.experiments = experiments || [];
+        state.postmortems = postmortems || [];
+        state.finops = finops || { configured: false, snapshots: [] };
 
         if (!state.selectedSlug && watches.length > 0) {
           state.selectedSlug = watches[0].slug;
@@ -481,6 +603,7 @@
         }
         if (state.activeTab === 'alerts') renderAlertsTab();
         if (state.activeTab === 'scout') renderScoutTab();
+        if (state.activeTab === 'portfolio') renderPortfolioTab();
       } catch (err) {
         toast('Lỗi tải dữ liệu: ' + err.message);
       }
@@ -791,6 +914,210 @@
 
     function openWatchModal() { document.getElementById('watch-modal').classList.add('open'); }
     function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+    function openExperimentModal() {
+      document.getElementById('ex-watch').value = state.selectedSlug || '';
+      document.getElementById('experiment-modal').classList.add('open');
+    }
+
+    function openPostmortemModal(appId = '', expId = '', watchSlug = '', clusterSlug = '') {
+      document.getElementById('pm-app-id').value = appId;
+      document.getElementById('pm-exp-id').value = expId;
+      document.getElementById('pm-watch').value = watchSlug || state.selectedSlug || '';
+      document.getElementById('pm-cluster').value = clusterSlug;
+      document.getElementById('pm-reason').value = '';
+      document.getElementById('pm-lessons').value = '';
+      document.getElementById('postmortem-modal').classList.add('open');
+    }
+
+    async function submitExperiment() {
+      const payload = {
+        experiment_id: document.getElementById('ex-id').value.trim(),
+        app_id: document.getElementById('ex-app-id').value.trim(),
+        watch_slug: document.getElementById('ex-watch').value.trim(),
+        cluster_slug: document.getElementById('ex-cluster').value.trim(),
+        segment: document.getElementById('ex-segment').value,
+        market: document.getElementById('ex-market').value,
+        unique_visitors: parseInt(document.getElementById('ex-visitors').value || '0', 10) || 0,
+        cta_clicks: parseInt(document.getElementById('ex-clicks').value || '0', 10) || 0,
+        intent_conversions: parseInt(document.getElementById('ex-intent').value || '0', 10) || 0,
+        paid_orders: parseInt(document.getElementById('ex-orders').value || '0', 10) || 0,
+      };
+      if (!payload.experiment_id || !payload.app_id) {
+        toast('Cần nhập Experiment ID và App ID');
+        return;
+      }
+      try {
+        await api('/api/governance/experiments', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        closeModal('experiment-modal');
+        await refreshAll();
+        toast(`Đã lưu experiment ${payload.experiment_id}`);
+      } catch (err) {
+        toast('Lỗi lưu experiment: ' + err.message);
+      }
+    }
+
+    async function evaluateExperiment(experimentId) {
+      try {
+        const res = await api(`/api/governance/experiments/${encodeURIComponent(experimentId)}/evaluate`, {
+          method: 'POST',
+        });
+        await refreshAll();
+        toast(`Experiment ${experimentId}: ${res.decision.status.toUpperCase()} (${(res.decision.reasons || []).join(', ')})`);
+      } catch (err) {
+        toast('Lỗi đánh giá experiment: ' + err.message);
+      }
+    }
+
+    async function submitPostmortem() {
+      const lessons = document.getElementById('pm-lessons').value
+        .split('\n')
+        .map(s => s.trim())
+        .filter(Boolean);
+      const payload = {
+        app_id: document.getElementById('pm-app-id').value.trim(),
+        experiment_id: document.getElementById('pm-exp-id').value.trim() || null,
+        watch_slug: document.getElementById('pm-watch').value.trim(),
+        cluster_slug: document.getElementById('pm-cluster').value.trim(),
+        outcome: document.getElementById('pm-outcome').value,
+        primary_failure_or_win_reason: document.getElementById('pm-reason').value.trim(),
+        lessons,
+      };
+      if (!payload.app_id || !payload.primary_failure_or_win_reason) {
+        toast('Cần nhập App ID và Primary Reason');
+        return;
+      }
+      try {
+        await api('/api/governance/postmortems', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        closeModal('postmortem-modal');
+        await refreshAll();
+        toast(`Đã lưu postmortem (${payload.outcome.toUpperCase()}) cho ${payload.app_id}`);
+      } catch (err) {
+        toast('Lỗi lưu postmortem: ' + err.message);
+      }
+    }
+
+    async function triggerFinopsEvaluate() {
+      try {
+        const res = await api('/api/governance/finops/evaluate', {
+          method: 'POST',
+          body: JSON.stringify({}),
+        });
+        await refreshAll();
+        if (res.status === 'unconfigured') {
+          toast('PostHog/Supabase chưa cấu hình (chế độ unconfigured)');
+        } else {
+          toast(`Đã đánh giá FinOps cho ${(res.snapshots || []).length} app(s)`);
+        }
+      } catch (err) {
+        toast('Lỗi đánh giá FinOps: ' + err.message);
+      }
+    }
+
+    function renderPortfolioTab() {
+      const box = document.getElementById('tab-portfolio');
+      const finops = state.finops || { configured: false, snapshots: [] };
+      const snapshots = finops.snapshots || [];
+
+      const expRows = state.experiments.map(e => {
+        const v = e.unique_visitors || 0;
+        const ctr = v > 0 ? ((e.cta_clicks / v) * 100).toFixed(1) + '%' : '0.0%';
+        const intent = v > 0 ? ((e.intent_conversions / v) * 100).toFixed(1) + '%' : '0.0%';
+        return `
+          <tr>
+            <td><code>${esc(e.experiment_id)}</code></td>
+            <td><b>${esc(e.app_id)}</b></td>
+            <td>${esc((e.segment || '').toUpperCase())} / ${esc((e.market || '').toUpperCase())}</td>
+            <td>${v}</td>
+            <td>${ctr}</td>
+            <td>${intent}</td>
+            <td>${e.paid_orders || 0}</td>
+            <td><span class="pill ${esc((e.status || '').toLowerCase())}">${esc((e.status || '').toUpperCase())}</span></td>
+            <td style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn sm primary" onclick="evaluateExperiment('${esc(e.experiment_id)}')">Evaluate</button>
+              <button class="btn sm" onclick="openPostmortemModal('${esc(e.app_id)}','${esc(e.experiment_id)}','${esc(e.watch_slug)}','${esc(e.cluster_slug)}')">Postmortem</button>
+            </td>
+          </tr>
+        `;
+      }).join('') || '<tr><td colspan="9" style="color:var(--muted);">Chưa có 14-day validation experiment nào.</td></tr>';
+
+      const finopsRows = snapshots.map(s => `
+        <tr>
+          <td><b>${esc(s.app_id)}</b></td>
+          <td><span class="pill ${esc((s.status || '').toLowerCase())}">${esc(s.status)}</span></td>
+          <td>${s.paid_orders_count}</td>
+          <td>$${Number(s.net_revenue_usd || 0).toFixed(2)}</td>
+          <td>$${Number(s.ai_cost_usd || 0).toFixed(2)}</td>
+          <td>${Number(s.gross_margin_pct || 0).toFixed(1)}%</td>
+          <td>${Number(s.override_rate_pct || 0).toFixed(1)}%</td>
+          <td>${Number(s.share_rate_pct || 0).toFixed(1)}%</td>
+          <td>${Number(s.tfvc_median_sec || 0).toFixed(1)}s</td>
+          <td>$${Number(s.cpao_usd || 0).toFixed(4)}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="10" style="color:var(--muted);">Chưa có FinOps snapshot nào.</td></tr>';
+
+      const pmRows = state.postmortems.map(p => `
+        <tr>
+          <td><b>${esc(p.app_id)}</b></td>
+          <td><span class="pill ${esc((p.outcome || '').toLowerCase())}">${esc((p.outcome || '').toUpperCase())}</span></td>
+          <td><code>${esc(p.watch_slug)} / ${esc(p.cluster_slug)}</code></td>
+          <td>${esc(p.primary_failure_or_win_reason)}</td>
+          <td style="color:var(--muted);">${esc((p.lessons || []).join(' · '))}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="5" style="color:var(--muted);">Chưa ghi nhận postmortem nào.</td></tr>';
+
+      box.innerHTML = `
+        <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <b>Portfolio FinOps &amp; 14-Day Experiments</b>
+            <span class="pill ${finops.configured ? 'approve' : 'watch'}">
+              ${finops.configured ? 'PostHog/Supabase Configured' : 'FinOps Unconfigured (Manual Mode)'}
+            </span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn sm" onclick="openExperimentModal()">+ New Experiment</button>
+            <button class="btn sm" onclick="openPostmortemModal()">+ Record Postmortem</button>
+            <button class="btn sm primary" onclick="triggerFinopsEvaluate()">Evaluate FinOps</button>
+          </div>
+        </div>
+
+        <h3 style="margin:14px 0 10px;font-size:14px;">Active 14-Day Validation Experiments</h3>
+        <div class="card table-wrap">
+          <table>
+            <thead>
+              <tr><th>Experiment</th><th>App ID</th><th>Segment</th><th>Visitors</th><th>CTR</th><th>Intent</th><th>Paid Orders</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody>${expRows}</tbody>
+          </table>
+        </div>
+
+        <h3 style="margin:18px 0 10px;font-size:14px;">Latest Portfolio FinOps Health</h3>
+        <div class="card table-wrap">
+          <table>
+            <thead>
+              <tr><th>App ID</th><th>Status</th><th>Paid Orders</th><th>Net Rev</th><th>AI Cost</th><th>Margin %</th><th>Override %</th><th>Share %</th><th>TFVC</th><th>CPAO</th></tr>
+            </thead>
+            <tbody>${finopsRows}</tbody>
+          </table>
+        </div>
+
+        <h3 style="margin:18px 0 10px;font-size:14px;">Studio Postmortems (Scale / Kill / Pivot)</h3>
+        <div class="card table-wrap">
+          <table>
+            <thead>
+              <tr><th>App ID</th><th>Outcome</th><th>Watch / Cluster</th><th>Primary Reason</th><th>Lessons</th></tr>
+            </thead>
+            <tbody>${pmRows}</tbody>
+          </table>
+        </div>
+      `;
+    }
 
     async function createWatch() {
       const splitList = id => document.getElementById(id).value.split(',').map(s => s.trim()).filter(Boolean);

@@ -220,7 +220,15 @@ class AlertDoc(BaseModel):
     id: str | None = Field(default=None, alias="_id")
     alert_key: str
     kind: Literal[
-        "opportunity_build", "cluster_rising", "connector_paused", "quota_warning"
+        "opportunity_build",
+        "cluster_rising",
+        "connector_paused",
+        "quota_warning",
+        "finops_anomaly",
+        "finops_margin_breach",
+        "finops_override_breach",
+        "validation_decision",
+        "studio_weekly_digest",
     ]
     severity: Literal["info", "warning", "high"] = "info"
     watch_slug: str | None = None
