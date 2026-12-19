@@ -7,9 +7,14 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
+from analysis.cluster import build_competitor_profiles
+from analysis.extract_llm import verify_verbatim_quote
+from analysis.hook_bank import build_seo_brief, build_viral_hook_bank
 from app.config.settings import Settings, get_settings
 from collection.quota import period_key
 from persistence.corpus_repository import CorpusRepository
+from persistence.governance_repository import GovernanceRepository
+from persistence.models.corpus import ExtractedPainDoc, ItemDoc
 from persistence.models.documents import utcnow
 from persistence.mongo import get_db
 
@@ -232,6 +237,193 @@ class ResearchMCPService:
             ],
         }
 
+    async def _gather_cluster_evidence(
+        self, watch_slug: str, cluster_slug: str
+    ) -> tuple[Any, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+        """Gather verified quotes, competitor profiles, and cached trends for a cluster."""
+        cluster = await self.repo.get_persistent_cluster(watch_slug, cluster_slug)
+        if cluster is None:
+            return None, [], [], []
+
+        watch = await self.repo.get_watch_by_slug(watch_slug)
+        watch_keys = [k for k in (watch.id, watch.slug) if k] if watch else [watch_slug]
+
+        items = await self.repo.search_items(watch_keys=watch_keys, limit=200)
+        items_by_hash: dict[str, ItemDoc] = {}
+        items_by_id: dict[str, ItemDoc] = {}
+        for it in items:
+            if it.content_hash:
+                items_by_hash[it.content_hash] = it
+            if it.id:
+                items_by_id[it.id] = it
+            items_by_id[it.platform_item_id] = it
+            items_by_id[f"{it.platform}:{it.platform_item_id}"] = it
+
+        quotes_with_sources: list[dict[str, Any]] = []
+        content_hashes = list(items_by_hash.keys())
+        if content_hashes:
+            cursor = self.db.extracted_pains.find(
+                {"content_hash": {"$in": content_hashes}}
+            )
+            async for raw in cursor:
+                raw["_id"] = str(raw["_id"])
+                pain = ExtractedPainDoc.model_validate(raw)
+                if not pain.is_pain_point:
+                    continue
+                item = items_by_hash.get(pain.content_hash) or items_by_id.get(pain.item_id)
+                if item is None:
+                    continue
+                source_text = f"{item.title} {item.text}".strip()
+                if not source_text:
+                    continue
+                for candidate_quote in (pain.evidence_quote, pain.wtp_quote):
+                    quote_str = (candidate_quote or "").strip()
+                    if quote_str and verify_verbatim_quote(quote_str, source_text):
+                        quotes_with_sources.append(
+                            {
+                                "quote": quote_str,
+                                "source_text": source_text,
+                                "source_url": item.url,
+                                "platform": item.platform,
+                                "persona": pain.persona,
+                                "jtbd": pain.job_to_be_done,
+                            }
+                        )
+
+        # Fallback to verbatim excerpts from stored corpus reviews/posts when no extracted_pains exist
+        if not quotes_with_sources:
+            for item in items:
+                if item.kind not in ("review", "comment", "post"):
+                    continue
+                source_text = f"{item.title} {item.text}".strip()
+                raw_quote = (item.text or item.title or "").strip()[:240]
+                if raw_quote and verify_verbatim_quote(raw_quote, source_text):
+                    quotes_with_sources.append(
+                        {
+                            "quote": raw_quote,
+                            "source_text": source_text,
+                            "source_url": item.url,
+                            "platform": item.platform,
+                            "persona": "",
+                            "jtbd": "",
+                        }
+                    )
+
+        comp_profiles = build_competitor_profiles(items)
+        competitors = [
+            {
+                "app_name": c.name,
+                "rating": c.rating,
+                "top_complaint_quote": c.sample_complaints[0] if c.sample_complaints else "",
+            }
+            for c in comp_profiles
+        ]
+
+        # Collect any stored Google Trends cache entries relevant to this watch/cluster
+        trends: list[dict[str, Any]] = []
+        match_tokens = {
+            tok
+            for tok in (
+                *cluster_slug.lower().replace("-", " ").split(),
+                *cluster.title.lower().split(),
+                *(
+                    kw.lower()
+                    for kw in (
+                        *(watch.keywords.vi if watch else []),
+                        *(watch.keywords.en if watch else []),
+                        *(watch.keywords.zh if watch else []),
+                    )
+                ),
+            )
+            if len(tok) >= 3
+        }
+        validation_cache = getattr(self.db, "validation_cache", None)
+        if validation_cache is not None:
+            async for raw in validation_cache.find({}):
+                cache_key = str(raw.get("cache_key") or "")
+                if not cache_key.startswith("gtrends:"):
+                    continue
+                parts = cache_key.split(":", 2)
+                query = parts[2].strip() if len(parts) == 3 else ""
+                if not query:
+                    continue
+                if match_tokens and not any(tok in query.lower() for tok in match_tokens):
+                    continue
+                result = raw.get("result") or {}
+                trends.append(
+                    {
+                        "keyword": query,
+                        "avg_interest": result.get("avg_interest"),
+                        "trend_status": result.get("direction", "unknown"),
+                        "momentum_pct": result.get("momentum_pct"),
+                    }
+                )
+
+        return cluster, quotes_with_sources, competitors, trends
+
+    async def export_viral_hook_bank(
+        self,
+        watch_slug: str,
+        cluster_slug: str,
+        *,
+        market: str = "vn",
+        limit_per_axis: int = 5,
+    ) -> dict[str, Any]:
+        cluster, quotes_with_sources, competitors, _ = await self._gather_cluster_evidence(
+            watch_slug, cluster_slug
+        )
+        if cluster is None:
+            return {"error": f"Cluster '{cluster_slug}' not found for watch '{watch_slug}'"}
+        return build_viral_hook_bank(
+            watch_slug,
+            cluster_slug,
+            market=market,
+            quotes_with_sources=quotes_with_sources,
+            competitors=competitors,
+            limit_per_axis=limit_per_axis,
+        )
+
+    async def export_seo_brief(
+        self, watch_slug: str, cluster_slug: str
+    ) -> dict[str, Any]:
+        cluster, quotes_with_sources, competitors, trends = await self._gather_cluster_evidence(
+            watch_slug, cluster_slug
+        )
+        if cluster is None:
+            return {"error": f"Cluster '{cluster_slug}' not found for watch '{watch_slug}'"}
+        return build_seo_brief(
+            watch_slug,
+            cluster_slug,
+            cluster=cluster,
+            trends=trends,
+            competitors=competitors,
+            quotes_with_sources=quotes_with_sources,
+        )
+
+    async def list_portfolio_health(self, limit: int = 20) -> list[dict[str, Any]]:
+        gov_repo = GovernanceRepository(self.db)
+        snapshots = await gov_repo.list_latest_finops_snapshots(
+            limit=max(1, min(int(limit), 100))
+        )
+        return [
+            {
+                "app_id": snap.app_id,
+                "status": snap.status,
+                "gross_margin_pct": snap.gross_margin_pct,
+                "override_rate_pct": snap.override_rate_pct,
+                "share_rate_pct": snap.share_rate_pct,
+                "tfvc_median_sec": snap.tfvc_median_sec,
+                "cpao_usd": snap.cpao_usd,
+                "net_revenue_usd": snap.net_revenue_usd,
+                "ai_cost_usd": snap.ai_cost_usd,
+                "paid_orders_count": snap.paid_orders_count,
+                "evaluated_at": (
+                    snap.evaluated_at.isoformat() if snap.evaluated_at else None
+                ),
+            }
+            for snap in snapshots
+        ]
+
 
 def build_mcp_server(
     db: AsyncIOMotorDatabase | None = None,
@@ -292,4 +484,32 @@ def build_mcp_server(
         """Inspect current day/month connector quota usage and active alerts."""
         return await _service().get_quota_status()
 
+    @mcp.tool()
+    async def export_viral_hook_bank(
+        watch_slug: str,
+        cluster_slug: str,
+        market: str = "vn",
+        limit_per_axis: int = 5,
+    ) -> dict[str, Any]:
+        """Export verbatim-verified pain quotes classified into 4 viral positioning axes."""
+        return await _service().export_viral_hook_bank(
+            watch_slug,
+            cluster_slug,
+            market=market,
+            limit_per_axis=limit_per_axis,
+        )
+
+    @mcp.tool()
+    async def export_seo_brief(watch_slug: str, cluster_slug: str) -> dict[str, Any]:
+        """Export a grounded SEO brief with verified quotes, trend momentum, and competitor gaps."""
+        return await _service().export_seo_brief(watch_slug, cluster_slug)
+
+    @mcp.tool()
+    async def list_portfolio_health(limit: int = 20) -> list[dict[str, Any]]:
+        """List latest sanitized FinOps health snapshots per app_id (read-only)."""
+        return await _service().list_portfolio_health(limit=limit)
+
     return mcp
+
+
+create_mcp_server = build_mcp_server

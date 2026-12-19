@@ -361,7 +361,7 @@ async def test_mcp_server_read_only_service_and_tool_registration():
     quota = await svc.get_quota_status()
     assert len(quota["active_alerts"]) == 1
 
-    # Verify FastMCP registers all 7 read-only tools
+    # Verify FastMCP registers all 10 read-only tools
     server = build_mcp_server(db=db, settings=Settings(_env_file=None))  # type: ignore[arg-type]
     tools = await server.list_tools()
     tool_names = {t.name for t in tools}
@@ -373,4 +373,7 @@ async def test_mcp_server_read_only_service_and_tool_registration():
         "search_corpus_items",
         "get_latest_report",
         "get_quota_status",
+        "export_viral_hook_bank",
+        "export_seo_brief",
+        "list_portfolio_health",
     }
