@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -82,7 +82,8 @@ class Settings(BaseSettings):
 
     # Part 2: LLM batch extraction & data retention
     llm_extract_enabled: bool = Field(default=True, alias="LLM_EXTRACT_ENABLED")
-    llm_extract_batch_size: int = Field(default=15, alias="LLM_EXTRACT_BATCH_SIZE")
+    llm_extract_batch_size: int = Field(default=8, alias="LLM_EXTRACT_BATCH_SIZE")
+    llm_extract_max_tokens: int = Field(default=3000, alias="LLM_EXTRACT_MAX_TOKENS")
     llm_extract_max_items: int = Field(default=150, alias="LLM_EXTRACT_MAX_ITEMS")
     llm_extractor_version: str = Field(default="v1", alias="LLM_EXTRACTOR_VERSION")
     raw_text_retention_days: int = Field(default=180, alias="RAW_TEXT_RETENTION_DAYS")
@@ -114,6 +115,26 @@ class Settings(BaseSettings):
     serpapi_api_key: str | None = Field(default=None, alias="SERPAPI_API_KEY")
     jina_api_key: str | None = Field(default=None, alias="JINA_API_KEY")
     brave_api_key: str | None = Field(default=None, alias="BRAVE_API_KEY")
+
+    # Studio Governance & Pillar 6 FinOps (strictly read-only external keys)
+    posthog_host: str | None = Field(default=None, alias="POSTHOG_HOST")
+    posthog_project_id: str | None = Field(default=None, alias="POSTHOG_PROJECT_ID")
+    posthog_personal_api_key: str | None = Field(
+        default=None, alias="POSTHOG_PERSONAL_API_KEY"
+    )
+    supabase_url: str | None = Field(default=None, alias="SUPABASE_URL")
+    supabase_readonly_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "SUPABASE_SERVICE_READONLY_KEY", "SUPABASE_READONLY_KEY"
+        ),
+    )
+    finops_anomaly_user_usd_15m: float = Field(
+        default=0.50, alias="FINOPS_ANOMALY_USER_USD_15M"
+    )
+    finops_anomaly_app_usd_1h: float = Field(
+        default=10.0, alias="FINOPS_ANOMALY_APP_USD_1H"
+    )
 
     def web_search_provider_list(self) -> list[str]:
         return [p.strip().lower() for p in self.web_search_providers.split(",") if p.strip()]

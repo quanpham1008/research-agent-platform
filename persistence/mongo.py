@@ -45,6 +45,9 @@ async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
     await db.opportunities.create_index([("run_id", 1), ("scores.total", -1)])
 
     await ensure_corpus_indexes(db)
+    from persistence.governance_repository import GovernanceRepository
+
+    await GovernanceRepository(db).ensure_indexes()
 
 
 async def ensure_corpus_indexes(db: AsyncIOMotorDatabase) -> None:
