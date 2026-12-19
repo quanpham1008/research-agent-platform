@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 import logging
 from typing import Annotated, Any
 
@@ -21,15 +21,16 @@ from governance.finops_evaluator import (
     classify_app_health,
     validate_app_id,
 )
+from governance.live_evaluator import elapsed_days_utc, evaluate_live_apps_finops
 from governance.posthog_client import PostHogFinopsClient
 from governance.supabase_finops_client import SupabaseFinopsClient
+from persistence.corpus_repository import CorpusRepository
 from persistence.governance_repository import GovernanceRepository
 from persistence.models.documents import utcnow
 from persistence.models.studio_governance import (
     ExperimentMarket,
     ExperimentSegment,
     ExperimentStatus,
-    FinopsSnapshotDoc,
     PostmortemOutcome,
     StudioPostmortemDoc,
     ValidationExperimentDoc,
@@ -118,12 +119,6 @@ def _build_clients(settings: Settings) -> tuple[PostHogFinopsClient, SupabaseFin
     return ph, sb
 
 
-def _elapsed_days(started_at: datetime, now: datetime) -> int:
-    start = started_at.replace(tzinfo=timezone.utc) if started_at.tzinfo is None else started_at.astimezone(timezone.utc)
-    cur = now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now.astimezone(timezone.utc)
-    return max(0, (cur - start).days)
-
-
 # ---------------------------------------------------------------------------
 # 14-Day Validation Experiments
 # ---------------------------------------------------------------------------
@@ -134,14 +129,26 @@ async def upsert_experiment(
     body: ExperimentUpsertRequest,
     repo: Annotated[GovernanceRepository, Depends(get_governance_repo)],
 ) -> dict[str, Any]:
+    exp_id = body.experiment_id.strip()
+    existing = await repo.get_experiment(exp_id)
+    started_at = (
+        body.started_at
+        if body.started_at is not None
+        else (existing.started_at if existing is not None else utcnow())
+    )
+    evaluated_at = (
+        existing.evaluated_at
+        if existing is not None and existing.status == body.status
+        else None
+    )
     doc = ValidationExperimentDoc(
-        experiment_id=body.experiment_id.strip(),
+        experiment_id=exp_id,
         app_id=body.app_id,
         watch_slug=body.watch_slug.strip(),
         cluster_slug=body.cluster_slug.strip(),
         segment=body.segment,
         market=body.market,
-        started_at=body.started_at or utcnow(),
+        started_at=started_at,
         window_days=body.window_days,
         unique_visitors=body.unique_visitors,
         cta_clicks=body.cta_clicks,
@@ -150,6 +157,7 @@ async def upsert_experiment(
         revenue_usd=body.revenue_usd,
         status=body.status,
         decision_reasons=list(body.decision_reasons),
+        evaluated_at=evaluated_at,
     )
     saved = await repo.upsert_experiment(doc)
     return saved.model_dump(by_alias=True, mode="json")
@@ -221,16 +229,27 @@ async def evaluate_experiment(
 async def create_postmortem(
     body: PostmortemCreateRequest,
     repo: Annotated[GovernanceRepository, Depends(get_governance_repo)],
+    db: Annotated[AsyncIOMotorDatabase, Depends(get_governance_db)],
 ) -> dict[str, Any]:
+    watch_slug = body.watch_slug.strip()
+    cluster_slug = body.cluster_slug.strip()
+    features_snapshot = dict(body.features_snapshot)
+    if not features_snapshot and db is not None and hasattr(db, "pain_clusters"):
+        cluster = await CorpusRepository(db).get_persistent_cluster(
+            watch_slug, cluster_slug
+        )
+        if cluster is not None and cluster.feature_snapshot:
+            features_snapshot = dict(cluster.feature_snapshot)
+
     doc = StudioPostmortemDoc(
         app_id=body.app_id,
         experiment_id=body.experiment_id.strip() if body.experiment_id else None,
-        watch_slug=body.watch_slug.strip(),
-        cluster_slug=body.cluster_slug.strip(),
+        watch_slug=watch_slug,
+        cluster_slug=cluster_slug,
         outcome=body.outcome,
         primary_failure_or_win_reason=body.primary_failure_or_win_reason.strip(),
         lessons=[l.strip() for l in body.lessons if l.strip()],
-        features_snapshot=dict(body.features_snapshot),
+        features_snapshot=features_snapshot,
     )
     saved = await repo.insert_postmortem(doc)
     return saved.model_dump(by_alias=True, mode="json")
@@ -302,7 +321,7 @@ async def evaluate_finops_portfolio(
 
         days_live = req.days_live
         if days_live == 0 and exp is not None:
-            days_live = _elapsed_days(exp.started_at, now)
+            days_live = elapsed_days_utc(exp.started_at, now)
 
         decision = classify_app_health(metrics, exp, days_live=days_live, config=settings)
         saved = await repo.save_finops_snapshot(decision.to_snapshot_doc())
@@ -337,72 +356,35 @@ async def evaluate_finops_portfolio(
         }
 
     # Path C: Live evaluation across target apps
-    target_app_ids: list[str] = []
+    target_app_ids: list[str] | None = None
     if req.app_ids:
+        target_app_ids = []
         for raw_id in req.app_ids:
             try:
                 target_app_ids.append(validate_app_id(raw_id))
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
-    else:
-        exps_all = await repo.list_experiments(limit=200)
-        snaps_all = await repo.list_latest_finops_snapshots(limit=200)
-        seen_ids: set[str] = set()
-        for item_id in [e.app_id for e in exps_all] + [s.app_id for s in snaps_all]:
-            if item_id and item_id not in seen_ids:
-                seen_ids.add(item_id)
-                target_app_ids.append(item_id)
 
-    saved_snapshots: list[FinopsSnapshotDoc] = []
-    anomalies_list: list[dict[str, Any]] = []
+    eval_result = await evaluate_live_apps_finops(
+        repo=repo,
+        ph_client=ph_client,
+        sb_client=sb_client,
+        settings=settings,
+        app_ids=target_app_ids,
+        window_days=req.window_days,
+        days_live_override=req.days_live,
+        now=now,
+    )
 
-    for app_id in target_app_ids:
-        ph_metrics = (
-            await ph_client.fetch_app_metrics(app_id, window_days=req.window_days)
-            if ph_client.configured
-            else {}
-        )
-        if ph_client.configured:
-            anom = await ph_client.fetch_15m_anomalies(
-                app_id,
-                user_threshold_usd=settings.finops_anomaly_user_usd_15m,
-                app_threshold_usd=settings.finops_anomaly_app_usd_1h,
-            )
-            anomalies_list.append(anom)
-
-        sb_rev = (
-            await sb_client.fetch_revenue_summary(app_id, window_days=req.window_days)
-            if sb_client.configured
-            else {}
-        )
-
-        finops_in = AppFinopsInput(
-            app_id=app_id,
-            paid_orders_count=int(sb_rev.get("paid_orders_count", 0)),
-            net_revenue_usd=float(sb_rev.get("net_usd", 0.0)),
-            payment_fee_usd=float(sb_rev.get("payment_fee_usd", 0.0)),
-            ai_cost_usd=float(ph_metrics.get("ai_cost_usd", 0.0)),
-            unique_visitors=int(ph_metrics.get("unique_visitors", 0)),
-            tool_starts=int(ph_metrics.get("tool_starts", 0)),
-            tool_completions=int(ph_metrics.get("tool_completions", 0)),
-            ai_accepted=int(ph_metrics.get("ai_accepted", 0)),
-            ai_overridden=int(ph_metrics.get("ai_overridden", 0)),
-            share_exports=int(ph_metrics.get("share_exports", 0)),
-            tfvc_median_sec=float(ph_metrics.get("tfvc_median_sec", 0.0)),
-        )
-
-        exps = await repo.list_experiments(app_id=app_id, limit=1)
-        exp = exps[0] if exps else None
-        days_live = req.days_live or (_elapsed_days(exp.started_at, now) if exp else 0)
-
-        decision = classify_app_health(finops_in, exp, days_live=days_live, config=settings)
-        saved = await repo.save_finops_snapshot(decision.to_snapshot_doc())
-        saved_snapshots.append(saved)
-
-    if req.dispatch_alerts and db is not None and hasattr(db, "alerts") and (saved_snapshots or anomalies_list):
+    if (
+        req.dispatch_alerts
+        and db is not None
+        and hasattr(db, "alerts")
+        and (eval_result.snapshots or eval_result.anomalies)
+    ):
         try:
             await evaluate_and_dispatch_finops_alerts(
-                settings, db, saved_snapshots, anomalies_list, now=now
+                settings, db, eval_result.snapshots, eval_result.anomalies, now=now
             )
         except Exception as exc:
             logger.warning(
@@ -415,6 +397,7 @@ async def evaluate_finops_portfolio(
         "configured": True,
         "posthog_configured": ph_client.configured,
         "supabase_configured": sb_client.configured,
-        "snapshots": [s.model_dump(by_alias=True, mode="json") for s in saved_snapshots],
-        "anomalies_breached": sum(1 for a in anomalies_list if a.get("breached")),
+        "snapshots": [s.model_dump(by_alias=True, mode="json") for s in eval_result.snapshots],
+        "anomalies_breached": sum(1 for a in eval_result.anomalies if a.get("breached")),
+        "errors": eval_result.errors,
     }

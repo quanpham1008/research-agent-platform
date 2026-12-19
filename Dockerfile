@@ -11,6 +11,7 @@ COPY research_agents ./research_agents
 COPY services ./services
 COPY connectors ./connectors
 COPY collection ./collection
+COPY governance ./governance
 COPY jobs ./jobs
 COPY mcp_server ./mcp_server
 

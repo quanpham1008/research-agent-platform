@@ -715,3 +715,438 @@ async def test_scheduled_finops_check_skips_cleanly_when_unconfigured(monkeypatc
 
     await _scheduled_finops_check()
     assert db_called is False
+
+
+# ---------------------------------------------------------------------------
+# 5. Final-Review Regressions (Packaging, Postmortem Calibration, Live FinOps,
+#    Experiment started_at Preservation, and /ui XSS Hardening)
+# ---------------------------------------------------------------------------
+
+
+def test_dockerfile_and_pyproject_include_governance_package():
+    from pathlib import Path
+    import tomllib
+
+    root = Path(__file__).resolve().parent.parent
+    dockerfile_text = (root / "Dockerfile").read_text(encoding="utf-8")
+    assert "COPY governance ./governance" in dockerfile_text
+
+    pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    includes = pyproject["tool"]["setuptools"]["packages"]["find"]["include"]
+    assert "governance*" in includes
+
+
+def test_postmortem_auto_hydrates_features_snapshot_from_pain_clusters():
+    from app.api.governance import (
+        get_governance_db,
+        get_governance_repo,
+        get_governance_settings,
+    )
+
+    class _FakePainClustersCollection:
+        def __init__(self, docs: list[dict[str, Any]]) -> None:
+            self.docs = docs
+
+        async def find_one(self, flt: dict[str, Any]) -> dict[str, Any] | None:
+            for d in self.docs:
+                if all(d.get(k) == v for k, v in flt.items()):
+                    return dict(d)
+            return None
+
+    class _FakeDBWithClusters(_FakeAlertDB):
+        def __init__(self) -> None:
+            super().__init__()
+            self.pain_clusters = _FakePainClustersCollection(
+                [
+                    {
+                        "_id": "cluster-1",
+                        "watch_slug": "vn-healing",
+                        "cluster_slug": "tarot-overthinking",
+                        "title": "Tarot Overthinking",
+                        "latest_score": 82.0,
+                        "feature_snapshot": {
+                            "odi": 0.88,
+                            "freq": 0.72,
+                            "wtp": 0.95,
+                            "trend": 0.80,
+                            "feasibility": 0.85,
+                        },
+                    }
+                ]
+            )
+
+    fake_db = _FakeDBWithClusters()
+    repo = _MemGovernanceRepo(db=fake_db)
+    app.dependency_overrides[get_governance_repo] = lambda: repo
+    app.dependency_overrides[get_governance_db] = lambda: fake_db
+    app.dependency_overrides[get_governance_settings] = lambda: Settings(_env_file=None)
+    try:
+        client = TestClient(app)
+        resp = client.post(
+            "/api/governance/postmortems",
+            json={
+                "app_id": "tarot-vn",
+                "watch_slug": "vn-healing",
+                "cluster_slug": "tarot-overthinking",
+                "outcome": "scale",
+                "primary_failure_or_win_reason": "Organic share loop converted",
+                "lessons": ["Keep 1-tap share card"],
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["features_snapshot"] == {
+            "odi": 0.88,
+            "freq": 0.72,
+            "wtp": 0.95,
+            "trend": 0.80,
+            "feasibility": 0.85,
+        }
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_reviews_calibrate_includes_persisted_postmortems_at_2x_weight():
+    from analysis.calibration import calibrate_weights_from_reviews
+    from app.api.reviews import get_review_repo
+    from persistence.models.corpus import OpportunityReviewDoc
+
+    class _FakeAsyncCursor:
+        def __init__(self, docs: list[dict[str, Any]]) -> None:
+            self._docs = list(docs)
+
+        def sort(self, *_args: Any, **_kwargs: Any) -> "_FakeAsyncCursor":
+            return self
+
+        def limit(self, n: int) -> "_FakeAsyncCursor":
+            self._docs = self._docs[:n]
+            return self
+
+        def __aiter__(self):
+            self._iter = iter(self._docs)
+            return self
+
+        async def __anext__(self) -> dict[str, Any]:
+            try:
+                return dict(next(self._iter))
+            except StopIteration as exc:
+                raise StopAsyncIteration from exc
+
+    class _FakePostmortemsCollection:
+        def __init__(self, docs: list[StudioPostmortemDoc]) -> None:
+            self._docs = []
+            for idx, d in enumerate(docs, start=1):
+                raw = d.model_dump(by_alias=True, exclude={"id"})
+                raw["_id"] = f"pm-{idx}"
+                self._docs.append(raw)
+
+        def find(self, flt: dict[str, Any]) -> _FakeAsyncCursor:
+            matched = [d for d in self._docs if all(d.get(k) == v for k, v in flt.items())]
+            return _FakeAsyncCursor(matched)
+
+    class _FakeDBWithPostmortems:
+        def __init__(self, pms: list[StudioPostmortemDoc]) -> None:
+            self.studio_postmortems = _FakePostmortemsCollection(pms)
+
+    reviews = [
+        OpportunityReviewDoc(
+            watch_slug="w1",
+            cluster_slug="rev-pos-1",
+            label="approve",
+            feature_snapshot={"odi": 0.90, "freq": 0.50, "wtp": 0.40, "trend": 0.50, "feasibility": 0.60},
+        ),
+        OpportunityReviewDoc(
+            watch_slug="w1",
+            cluster_slug="rev-pos-2",
+            label="approve",
+            feature_snapshot={"odi": 0.85, "freq": 0.55, "wtp": 0.45, "trend": 0.50, "feasibility": 0.60},
+        ),
+        OpportunityReviewDoc(
+            watch_slug="w1",
+            cluster_slug="rev-neg-1",
+            label="reject",
+            feature_snapshot={"odi": 0.25, "freq": 0.50, "wtp": 0.50, "trend": 0.50, "feasibility": 0.60},
+        ),
+        OpportunityReviewDoc(
+            watch_slug="w1",
+            cluster_slug="rev-neg-2",
+            label="reject",
+            feature_snapshot={"odi": 0.30, "freq": 0.55, "wtp": 0.55, "trend": 0.50, "feasibility": 0.60},
+        ),
+    ]
+    postmortems = [
+        StudioPostmortemDoc(
+            app_id="win-1",
+            watch_slug="w1",
+            cluster_slug="pm-win-1",
+            outcome="scale",
+            primary_failure_or_win_reason="High WTP",
+            features_snapshot={"odi": 0.60, "freq": 0.55, "wtp": 0.98, "trend": 0.60, "feasibility": 0.70},
+        ),
+        StudioPostmortemDoc(
+            app_id="win-2",
+            watch_slug="w1",
+            cluster_slug="pm-win-2",
+            outcome="scale",
+            primary_failure_or_win_reason="High WTP",
+            features_snapshot={"odi": 0.55, "freq": 0.55, "wtp": 0.95, "trend": 0.60, "feasibility": 0.70},
+        ),
+        StudioPostmortemDoc(
+            app_id="lose-1",
+            watch_slug="w1",
+            cluster_slug="pm-lose-1",
+            outcome="kill",
+            primary_failure_or_win_reason="No WTP",
+            features_snapshot={"odi": 0.60, "freq": 0.55, "wtp": 0.10, "trend": 0.60, "feasibility": 0.70},
+        ),
+        StudioPostmortemDoc(
+            app_id="lose-2",
+            watch_slug="w1",
+            cluster_slug="pm-lose-2",
+            outcome="kill",
+            primary_failure_or_win_reason="No WTP",
+            features_snapshot={"odi": 0.55, "freq": 0.55, "wtp": 0.15, "trend": 0.60, "feasibility": 0.70},
+        ),
+    ]
+
+    class _FakeReviewRepoWithDB:
+        def __init__(self) -> None:
+            self.db = _FakeDBWithPostmortems(postmortems)
+            self.saved_cal = None
+
+        async def list_opportunity_reviews(self, *, watch_slug=None, limit=500):
+            return list(reviews)
+
+        async def save_scoring_calibration(self, doc):
+            doc.id = "cal-pm-1"
+            self.saved_cal = doc
+            return doc
+
+    expected = calibrate_weights_from_reviews(reviews, postmortems=postmortems)
+    assert expected.method == "logistic_regression"
+    assert expected.sample_count == 8
+
+    repo = _FakeReviewRepoWithDB()
+    app.dependency_overrides[get_review_repo] = lambda: repo
+    try:
+        client = TestClient(app)
+        resp = client.post("/api/reviews/calibrate")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["method"] == "logistic_regression"
+        assert body["sample_count"] == 8
+        assert body["approved_count"] == 4
+        assert body["rejected_count"] == 4
+        assert body["weights"] == expected.weights
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_live_finops_skips_on_supabase_error_and_handles_posthog_only_mode(monkeypatch: pytest.MonkeyPatch):
+    import app.api.governance as gov_api
+    from app.api.governance import (
+        get_governance_db,
+        get_governance_repo,
+        get_governance_settings,
+    )
+    from governance.posthog_client import PostHogFinopsClient
+    from governance.supabase_finops_client import SupabaseFinopsClient
+
+    fake_db = _FakeAlertDB()
+    repo = _MemGovernanceRepo(db=fake_db)
+    # Pre-seed an existing healthy SCALE snapshot for a 35-day-old app
+    existing_snap = FinopsSnapshotDoc(
+        app_id="healthy-app",
+        status="SCALE",
+        gross_margin_pct=82.0,
+        override_rate_pct=8.0,
+        share_rate_pct=20.0,
+        net_revenue_usd=400.0,
+        ai_cost_usd=25.0,
+        paid_orders_count=35,
+        reasons=["scale_thresholds_met"],
+    )
+    repo.snapshots.append(existing_snap)
+
+    # Mock PostHog returning healthy metrics & no anomalies
+    def ph_handler(request: httpx.Request) -> httpx.Response:
+        body = request.content.decode("utf-8")
+        if "INTERVAL 15 MINUTE" in body:
+            return httpx.Response(200, json={"columns": ["distinct_id", "ip_hash", "spend_usd"], "results": []})
+        if "INTERVAL 1 HOUR" in body:
+            return httpx.Response(200, json={"columns": ["app_hourly_cost_usd"], "results": [[0.5]]})
+        return httpx.Response(
+            200,
+            json={
+                "columns": [
+                    "unique_visitors",
+                    "tool_starts",
+                    "tool_completions",
+                    "tfvc_median_sec",
+                    "ai_accepted",
+                    "ai_overridden",
+                    "share_exports",
+                    "ai_cost_usd",
+                    "ai_generations_count",
+                ],
+                "results": [[600, 200, 120, 25.0, 100, 8, 20, 12.0, 140]],
+            },
+        )
+
+    # Mock Supabase returning HTTP 503 outage
+    def sb_503_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, text="Upstream Supabase outage")
+
+    ph_http = httpx.AsyncClient(transport=httpx.MockTransport(ph_handler))
+    sb_http = httpx.AsyncClient(transport=httpx.MockTransport(sb_503_handler))
+
+    settings = Settings(
+        _env_file=None,
+        POSTHOG_PROJECT_ID="proj-1",
+        POSTHOG_PERSONAL_API_KEY="phx_secret",
+        SUPABASE_URL="https://demo.supabase.co",
+        SUPABASE_SERVICE_READONLY_KEY="sb_secret",
+    )
+
+    # Case 1: Supabase returns 503 -> must skip app, NOT overwrite SCALE with KILL, report error
+    monkeypatch.setattr(
+        gov_api,
+        "_build_clients",
+        lambda _s: (
+            PostHogFinopsClient(
+                host="https://us.posthog.com",
+                project_id="proj-1",
+                api_key="phx_secret",
+                http_client=ph_http,
+            ),
+            SupabaseFinopsClient(
+                url="https://demo.supabase.co",
+                readonly_key="sb_secret",
+                http_client=sb_http,
+            ),
+        ),
+    )
+
+    app.dependency_overrides[get_governance_repo] = lambda: repo
+    app.dependency_overrides[get_governance_db] = lambda: fake_db
+    app.dependency_overrides[get_governance_settings] = lambda: settings
+    try:
+        client = TestClient(app)
+        r_err = client.post(
+            "/api/governance/finops/evaluate",
+            json={"app_ids": ["healthy-app"], "days_live": 35, "dispatch_alerts": False},
+        )
+        assert r_err.status_code == 200
+        body_err = r_err.json()
+        assert body_err["snapshots"] == []
+        assert len(body_err["errors"]) == 1
+        assert body_err["errors"][0]["app_id"] == "healthy-app"
+        # Existing SCALE snapshot must remain untouched (no false KILL snapshot saved)
+        assert len(repo.snapshots) == 1
+        assert repo.snapshots[0].status == "SCALE"
+
+        # Case 2: PostHog-only mode (Supabase unconfigured) on 35d app -> VALIDATING, not KILL/RE-ARCHITECT
+        monkeypatch.setattr(
+            gov_api,
+            "_build_clients",
+            lambda _s: (
+                PostHogFinopsClient(
+                    host="https://us.posthog.com",
+                    project_id="proj-1",
+                    api_key="phx_secret",
+                    http_client=ph_http,
+                ),
+                SupabaseFinopsClient(url=None, readonly_key=None),
+            ),
+        )
+        r_ph_only = client.post(
+            "/api/governance/finops/evaluate",
+            json={"app_ids": ["posthog-only-app"], "days_live": 35, "dispatch_alerts": False},
+        )
+        assert r_ph_only.status_code == 200
+        body_ph = r_ph_only.json()
+        assert body_ph["errors"] == []
+        assert len(body_ph["snapshots"]) == 1
+        assert body_ph["snapshots"][0]["app_id"] == "posthog-only-app"
+        assert body_ph["snapshots"][0]["status"] == "VALIDATING"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_upsert_experiment_preserves_started_at_and_triggers_day14_window_expiry():
+    from app.api.governance import (
+        get_governance_db,
+        get_governance_repo,
+        get_governance_settings,
+    )
+
+    fake_db = _FakeAlertDB()
+    repo = _MemGovernanceRepo(db=fake_db)
+    app.dependency_overrides[get_governance_repo] = lambda: repo
+    app.dependency_overrides[get_governance_db] = lambda: fake_db
+    app.dependency_overrides[get_governance_settings] = lambda: Settings(_env_file=None)
+    try:
+        client = TestClient(app)
+        fifteen_days_ago = (datetime.now(timezone.utc) - timedelta(days=15)).replace(microsecond=0)
+
+        r_create = client.post(
+            "/api/governance/experiments",
+            json={
+                "experiment_id": "exp-window-15d",
+                "app_id": "slow-app",
+                "watch_slug": "vn-healing",
+                "cluster_slug": "slow-cluster",
+                "segment": "b2c",
+                "market": "vn",
+                "started_at": fifteen_days_ago.isoformat(),
+                "unique_visitors": 120,
+                "cta_clicks": 10,
+                "intent_conversions": 2,
+                "paid_orders": 0,
+            },
+        )
+        assert r_create.status_code == 200
+
+        # Update metrics WITHOUT sending started_at (simulates /ui form update)
+        r_update = client.post(
+            "/api/governance/experiments",
+            json={
+                "experiment_id": "exp-window-15d",
+                "app_id": "slow-app",
+                "watch_slug": "vn-healing",
+                "cluster_slug": "slow-cluster",
+                "segment": "b2c",
+                "market": "vn",
+                "unique_visitors": 600,
+                "cta_clicks": 60,  # 10% CTR (< 15% B2C)
+                "intent_conversions": 20,  # 3.3% intent (not trap, < 6% B2C)
+                "paid_orders": 0,
+            },
+        )
+        assert r_update.status_code == 200
+        updated_started = datetime.fromisoformat(r_update.json()["started_at"].replace("Z", "+00:00"))
+        assert updated_started == fifteen_days_ago
+
+        # Evaluate must now trigger Day-14 window_expired kill!
+        r_eval = client.post("/api/governance/experiments/exp-window-15d/evaluate")
+        assert r_eval.status_code == 200
+        dec = r_eval.json()["decision"]
+        assert dec["status"] == "kill"
+        assert "window_expired" in dec["reasons"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_ui_portfolio_uses_safe_data_attributes_without_inline_onclick_xss():
+    client = TestClient(app)
+    resp = client.get("/ui")
+    assert resp.status_code == 200
+    html = resp.text
+
+    assert 'onclick="evaluateExperiment(' not in html
+    assert 'onclick="openPostmortemModal(' not in html
+    assert "data-experiment-id" in html
+    assert 'data-action="evaluate-experiment"' in html
+    assert 'data-action="open-postmortem"' in html
+    assert "addEventListener('click'" in html
+

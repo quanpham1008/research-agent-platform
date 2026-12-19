@@ -10,7 +10,9 @@ from pydantic import BaseModel, Field
 from analysis.calibration import DEFAULT_SCORING_WEIGHTS, calibrate_weights_from_reviews
 from app.config.settings import Settings, get_settings
 from persistence.corpus_repository import CorpusRepository
+from persistence.governance_repository import GovernanceRepository
 from persistence.models.corpus import OpportunityReviewDoc, ReviewLabel
+from persistence.models.studio_governance import StudioPostmortemDoc
 from persistence.mongo import get_db
 
 router = APIRouter(prefix="/api/reviews", tags=["reviews"])
@@ -80,7 +82,12 @@ async def run_calibration(
     repo: Annotated[CorpusRepository, Depends(get_review_repo)],
 ) -> dict:
     reviews = await repo.list_opportunity_reviews(limit=500)
-    cal = calibrate_weights_from_reviews(reviews)
+    postmortems: list[StudioPostmortemDoc] = []
+    if hasattr(repo, "list_postmortems"):
+        postmortems = await repo.list_postmortems(limit=500)
+    elif hasattr(repo, "db") and repo.db is not None and hasattr(repo.db, "studio_postmortems"):
+        postmortems = await GovernanceRepository(repo.db).list_postmortems(limit=500)
+    cal = calibrate_weights_from_reviews(reviews, postmortems=postmortems)
     saved = await repo.save_scoring_calibration(cal)
     return saved.model_dump(by_alias=True, mode="json")
 

@@ -506,3 +506,69 @@ async def test_supabase_client_unconfigured_and_no_secret_leak(caplog):
     assert err_res["configured"] is True
     assert secret not in json.dumps(err_res)
     assert secret not in caplog.text
+
+
+def test_classify_app_health_revenue_unavailable_does_not_false_kill_or_rearchitect():
+    # PostHog-only mode (revenue_available=False): 35-day app with $0 revenue & $12 AI cost
+    # must NOT be falsely KILLed or RE-ARCHITECTed due to missing billing telemetry.
+    posthog_only = classify_app_health(
+        AppFinopsInput(
+            app_id="posthog-only-app",
+            paid_orders_count=0,
+            net_revenue_usd=0.0,
+            ai_cost_usd=12.0,
+            tool_completions=80,
+            ai_accepted=72,
+            ai_overridden=8,  # 10% override
+            share_exports=12,
+            tfvc_median_sec=24.0,
+        ),
+        experiment=None,
+        days_live=35,
+        revenue_available=False,
+    )
+    assert posthog_only.status == "VALIDATING"
+    assert "no_paid_orders_after_30d" not in posthog_only.reasons
+    assert "zero_revenue_high_ai_cost" not in posthog_only.reasons
+
+    # Non-revenue rules STILL fire cleanly when revenue_available=False:
+    # 1) Linked experiment kill -> KILL
+    exp_killed = classify_app_health(
+        AppFinopsInput(app_id="posthog-only-app", tool_completions=50),
+        experiment=_make_experiment(status="kill"),
+        days_live=10,
+        revenue_available=False,
+    )
+    assert exp_killed.status == "KILL"
+    assert "experiment_killed" in exp_killed.reasons
+
+    # 2) PostHog override_rate > 35% after 30d -> KILL
+    high_override_kill = classify_app_health(
+        AppFinopsInput(
+            app_id="posthog-only-app",
+            tool_completions=60,
+            ai_accepted=60,
+            ai_overridden=40,  # 40% > 35%
+        ),
+        experiment=None,
+        days_live=35,
+        revenue_available=False,
+    )
+    assert high_override_kill.status == "KILL"
+    assert "unresolved_high_override_rate_30d" in high_override_kill.reasons
+
+    # 3) PostHog override_rate > 25% with >= 30 completions -> RE-ARCHITECT
+    high_override_rearch = classify_app_health(
+        AppFinopsInput(
+            app_id="posthog-only-app",
+            tool_completions=50,
+            ai_accepted=70,
+            ai_overridden=30,  # 30% > 25%
+        ),
+        experiment=None,
+        days_live=15,
+        revenue_available=False,
+    )
+    assert high_override_rearch.status == "RE-ARCHITECT"
+    assert "override_rate_above_25pct" in high_override_rearch.reasons
+

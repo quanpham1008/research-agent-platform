@@ -1040,8 +1040,8 @@
             <td>${e.paid_orders || 0}</td>
             <td><span class="pill ${esc((e.status || '').toLowerCase())}">${esc((e.status || '').toUpperCase())}</span></td>
             <td style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn sm primary" onclick="evaluateExperiment('${esc(e.experiment_id)}')">Evaluate</button>
-              <button class="btn sm" onclick="openPostmortemModal('${esc(e.app_id)}','${esc(e.experiment_id)}','${esc(e.watch_slug)}','${esc(e.cluster_slug)}')">Postmortem</button>
+              <button class="btn sm primary" data-action="evaluate-experiment" data-experiment-id="${esc(e.experiment_id)}">Evaluate</button>
+              <button class="btn sm" data-action="open-postmortem" data-app-id="${esc(e.app_id)}" data-experiment-id="${esc(e.experiment_id)}" data-watch-slug="${esc(e.watch_slug)}" data-cluster-slug="${esc(e.cluster_slug)}">Postmortem</button>
             </td>
           </tr>
         `;
@@ -1082,7 +1082,7 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn sm" onclick="openExperimentModal()">+ New Experiment</button>
-            <button class="btn sm" onclick="openPostmortemModal()">+ Record Postmortem</button>
+            <button class="btn sm" data-action="open-postmortem">+ Record Postmortem</button>
             <button class="btn sm primary" onclick="triggerFinopsEvaluate()">Evaluate FinOps</button>
           </div>
         </div>
@@ -1151,6 +1151,21 @@
         toast('Lỗi tạo watch: ' + err.message);
       }
     }
+
+    document.getElementById('tab-portfolio').addEventListener('click', (event) => {
+      const btn = event.target.closest('button[data-action]');
+      if (!btn) return;
+      if (btn.dataset.action === 'evaluate-experiment') {
+        evaluateExperiment(btn.dataset.experimentId || '');
+      } else if (btn.dataset.action === 'open-postmortem') {
+        openPostmortemModal(
+          btn.dataset.appId || '',
+          btn.dataset.experimentId || '',
+          btn.dataset.watchSlug || '',
+          btn.dataset.clusterSlug || '',
+        );
+      }
+    });
 
     refreshAll();
   </script>

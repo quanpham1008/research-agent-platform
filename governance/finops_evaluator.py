@@ -120,15 +120,16 @@ def classify_app_health(
     *,
     days_live: int = 0,
     config: Any | None = None,
+    revenue_available: bool = True,
 ) -> FinopsDecision:
     """Classify an app into KILL, RE-ARCHITECT, SCALE, or VALIDATING.
 
     Strict priority order (Spec Section 5.2):
-    1. KILL: linked experiment status == "kill", OR (days_live >= 30 and paid_orders == 0),
+    1. KILL: linked experiment status == "kill", OR (revenue_available and days_live >= 30 and paid_orders == 0),
        OR (days_live >= 30 and override_rate > 0.35).
-    2. RE-ARCHITECT: tool_completions >= 30 AND ((net_revenue > 0 and gross_margin < 0.60)
-       OR override_rate > 0.25 OR (net_revenue <= 0 and ai_cost_usd > 5.0)).
-    3. SCALE: (experiment is None or experiment.status == "go") AND paid_orders >= 10
+    2. RE-ARCHITECT: tool_completions >= 30 AND ((revenue_available and net_revenue > 0 and gross_margin < 0.60)
+       OR override_rate > 0.25 OR (revenue_available and net_revenue <= 0 and ai_cost_usd > 5.0)).
+    3. SCALE: revenue_available AND (experiment is None or experiment.status == "go") AND paid_orders >= 10
        AND gross_margin >= 0.65 AND override_rate < 0.20.
     4. VALIDATING: default.
     """
@@ -146,7 +147,9 @@ def classify_app_health(
         else 0.0
     )
 
-    if metrics.net_revenue_usd > 0:
+    if not revenue_available:
+        gross_margin = 0.0
+    elif metrics.net_revenue_usd > 0:
         gross_margin = (
             metrics.net_revenue_usd
             - metrics.payment_fee_usd
@@ -176,7 +179,7 @@ def classify_app_health(
     kill_reasons: list[str] = []
     if experiment is not None and experiment.status == "kill":
         kill_reasons.append("experiment_killed")
-    if days_live >= KILL_MIN_DAYS_LIVE and metrics.paid_orders_count == 0:
+    if revenue_available and days_live >= KILL_MIN_DAYS_LIVE and metrics.paid_orders_count == 0:
         kill_reasons.append("no_paid_orders_after_30d")
     if days_live >= KILL_MIN_DAYS_LIVE and override_rate > KILL_MAX_OVERRIDE_RATE:
         kill_reasons.append("unresolved_high_override_rate_30d")
@@ -186,12 +189,13 @@ def classify_app_health(
     # 2. RE-ARCHITECT
     if metrics.tool_completions >= REARCHITECT_MIN_COMPLETIONS:
         rearch_reasons: list[str] = []
-        if metrics.net_revenue_usd > 0 and gross_margin < REARCHITECT_MIN_GROSS_MARGIN:
+        if revenue_available and metrics.net_revenue_usd > 0 and gross_margin < REARCHITECT_MIN_GROSS_MARGIN:
             rearch_reasons.append("gross_margin_below_60pct")
         if override_rate > REARCHITECT_MAX_OVERRIDE_RATE:
             rearch_reasons.append("override_rate_above_25pct")
         if (
-            metrics.net_revenue_usd <= 0
+            revenue_available
+            and metrics.net_revenue_usd <= 0
             and metrics.ai_cost_usd > REARCHITECT_ZERO_REV_MAX_AI_COST_USD
         ):
             rearch_reasons.append("zero_revenue_high_ai_cost")
@@ -201,7 +205,8 @@ def classify_app_health(
     # 3. SCALE
     experiment_cleared = experiment is None or experiment.status == "go"
     if (
-        experiment_cleared
+        revenue_available
+        and experiment_cleared
         and metrics.paid_orders_count >= SCALE_MIN_PAID_ORDERS
         and gross_margin >= SCALE_MIN_GROSS_MARGIN
         and override_rate < SCALE_MAX_OVERRIDE_RATE
@@ -212,10 +217,13 @@ def classify_app_health(
     val_reasons: list[str] = []
     if not experiment_cleared:
         val_reasons.append("experiment_still_validating")
-    if metrics.paid_orders_count < SCALE_MIN_PAID_ORDERS:
-        val_reasons.append("paid_orders_below_10")
-    if gross_margin < SCALE_MIN_GROSS_MARGIN:
-        val_reasons.append("gross_margin_below_65pct")
+    if not revenue_available:
+        val_reasons.append("revenue_telemetry_unconfigured")
+    else:
+        if metrics.paid_orders_count < SCALE_MIN_PAID_ORDERS:
+            val_reasons.append("paid_orders_below_10")
+        if gross_margin < SCALE_MIN_GROSS_MARGIN:
+            val_reasons.append("gross_margin_below_65pct")
     if override_rate >= SCALE_MAX_OVERRIDE_RATE:
         val_reasons.append("override_rate_not_below_20pct")
     return _build("VALIDATING", val_reasons or ["collecting_initial_signal"])
