@@ -337,3 +337,373 @@ async def test_governance_repository_finops_snapshots_latest_per_app():
 
     limited = await repo.list_latest_finops_snapshots(limit=2)
     assert [s.app_id for s in limited] == ["app-a", "app-b"]
+
+
+# ---------------------------------------------------------------------------
+# Task 2: 14-Day Validation Gate Evaluator & Postmortem 2.0x Calibration Loop
+# ---------------------------------------------------------------------------
+
+
+def test_b2c_vague_curiosity_trap_kills_immediately():
+    from analysis.validation_gate import evaluate_validation_experiment
+
+    now = datetime(2026, 12, 19, tzinfo=timezone.utc)
+    exp = ValidationExperimentDoc(
+        experiment_id="exp-trap",
+        app_id="app-trap",
+        watch_slug="w",
+        cluster_slug="c",
+        segment="b2c",
+        market="vn",
+        started_at=now - timedelta(days=5),
+        unique_visitors=600,
+        cta_clicks=120,  # 20% CTR
+        intent_conversions=3,  # 0.5% intent -> Vague Curiosity Trap!
+        paid_orders=0,
+    )
+    decision = evaluate_validation_experiment(exp, now=now)
+    assert decision.status == "kill"
+    assert "vague_curiosity_trap" in decision.reasons
+    assert decision.ctr == 120 / 600
+    assert decision.intent_rate == 3 / 600
+    assert decision.presell_rate == 0.0
+
+
+def test_b2b_and_b2c_go_and_day14_kill_rules():
+    from analysis.validation_gate import evaluate_validation_experiment
+
+    now = datetime(2026, 12, 19, tzinfo=timezone.utc)
+    b2b_go = ValidationExperimentDoc(
+        experiment_id="exp-b2b",
+        app_id="util-1",
+        watch_slug="w",
+        cluster_slug="c",
+        segment="b2b",
+        market="global",
+        started_at=now - timedelta(days=8),
+        unique_visitors=500,
+        cta_clicks=50,  # 10% >= 8%
+        intent_conversions=20,  # 4% >= 3%
+        paid_orders=8,  # 1.6% >= 1.5%
+    )
+    assert evaluate_validation_experiment(b2b_go, now=now).status == "go"
+
+    # B2B GO via paid_orders >= 3 even if presell_rate < 1.5%
+    b2b_go_orders = ValidationExperimentDoc(
+        experiment_id="exp-b2b-orders",
+        app_id="util-2",
+        watch_slug="w",
+        cluster_slug="c",
+        segment="b2b",
+        market="global",
+        started_at=now - timedelta(days=6),
+        unique_visitors=1000,
+        cta_clicks=80,  # 8% >= 8%
+        intent_conversions=30,  # 3% >= 3%
+        paid_orders=3,  # 0.3% < 1.5%, but paid_orders >= 3
+    )
+    assert evaluate_validation_experiment(b2b_go_orders, now=now).status == "go"
+
+    # B2C GO via presell_rate >= 1%
+    b2c_go_rate = ValidationExperimentDoc(
+        experiment_id="exp-b2c-rate",
+        app_id="b2c-1",
+        watch_slug="w",
+        cluster_slug="c",
+        segment="b2c",
+        market="vn",
+        started_at=now - timedelta(days=7),
+        unique_visitors=500,
+        cta_clicks=80,  # 16% >= 15%
+        intent_conversions=35,  # 7% >= 6%
+        paid_orders=5,  # 1.0% >= 1%
+    )
+    assert evaluate_validation_experiment(b2c_go_rate, now=now).status == "go"
+
+    # B2C GO via paid_orders >= 5 even if presell_rate < 1%
+    b2c_go_orders = ValidationExperimentDoc(
+        experiment_id="exp-b2c-orders",
+        app_id="b2c-orders",
+        watch_slug="w",
+        cluster_slug="c",
+        segment="b2c",
+        market="vn",
+        started_at=now - timedelta(days=7),
+        unique_visitors=1000,
+        cta_clicks=150,  # 15% >= 15%
+        intent_conversions=60,  # 6% >= 6%
+        paid_orders=5,  # 0.5% < 1%, but paid_orders >= 5
+    )
+    assert evaluate_validation_experiment(b2c_go_orders, now=now).status == "go"
+
+    # Day-14 expired fail -> KILL with window_expired and unmet metric reasons
+    expired_fail = ValidationExperimentDoc(
+        experiment_id="exp-fail",
+        app_id="b2c-2",
+        watch_slug="w",
+        cluster_slug="c",
+        segment="b2c",
+        market="vn",
+        started_at=now - timedelta(days=15),
+        unique_visitors=800,
+        cta_clicks=90,  # 11.25% < 15%
+        intent_conversions=30,  # 3.75% < 6%
+        paid_orders=0,
+    )
+    dec = evaluate_validation_experiment(expired_fail, now=now)
+    assert dec.status == "kill"
+    assert "window_expired" in dec.reasons
+    assert "ctr_below_threshold" in dec.reasons
+    assert "intent_rate_below_threshold" in dec.reasons
+    assert "presell_below_threshold" in dec.reasons
+
+
+def test_validation_gate_insufficient_sample_zero_visitors_and_naive_datetimes():
+    from analysis.validation_gate import evaluate_validation_experiment
+
+    now = datetime(2026, 12, 19, tzinfo=timezone.utc)
+
+    # Zero visitors -> safe division, stays validating
+    zero_exp = ValidationExperimentDoc(
+        experiment_id="exp-zero",
+        app_id="app-zero",
+        watch_slug="w",
+        cluster_slug="c",
+        segment="b2c",
+        market="vn",
+        started_at=now - timedelta(days=2),
+        unique_visitors=0,
+        cta_clicks=0,
+        intent_conversions=0,
+        paid_orders=0,
+    )
+    zero_dec = evaluate_validation_experiment(zero_exp, now=now)
+    assert zero_dec.status == "validating"
+    assert zero_dec.ctr == 0.0
+    assert zero_dec.intent_rate == 0.0
+    assert zero_dec.presell_rate == 0.0
+    assert "insufficient_sample" in zero_dec.reasons
+
+    # < 500 visitors inside window stays validating even if CTR/intent look bad
+    small_exp = ValidationExperimentDoc(
+        experiment_id="exp-small",
+        app_id="app-small",
+        watch_slug="w",
+        cluster_slug="c",
+        segment="b2c",
+        market="vn",
+        started_at=now - timedelta(days=5),
+        unique_visitors=499,
+        cta_clicks=100,
+        intent_conversions=1,
+        paid_orders=0,
+    )
+    small_dec = evaluate_validation_experiment(small_exp, now=now)
+    assert small_dec.status == "validating"
+    assert "insufficient_sample" in small_dec.reasons
+
+    # < 500 visitors after window expires -> validating with insufficient_sample_after_window
+    small_after = small_exp.model_copy(
+        update={"started_at": now - timedelta(days=16)}
+    )
+    small_after_dec = evaluate_validation_experiment(small_after, now=now)
+    assert small_after_dec.status == "validating"
+    assert "insufficient_sample_after_window" in small_after_dec.reasons
+
+    # Naive started_at vs aware now should not raise TypeError
+    naive_exp = ValidationExperimentDoc(
+        experiment_id="exp-naive",
+        app_id="app-naive",
+        watch_slug="w",
+        cluster_slug="c",
+        segment="b2b",
+        market="global",
+        started_at=datetime(2026, 12, 10),  # naive
+        unique_visitors=600,
+        cta_clicks=40,  # 6.67% < 8%
+        intent_conversions=20,  # 3.33% >= 3%
+        paid_orders=1,
+    )
+    naive_dec = evaluate_validation_experiment(naive_exp, now=now)
+    assert naive_dec.status == "validating"
+
+
+def test_postmortems_receive_double_sample_weight_in_calibration():
+    from analysis.calibration import build_calibration_training_samples
+
+    pm_scale = StudioPostmortemDoc(
+        app_id="tarot-calm",
+        experiment_id="exp-1",
+        watch_slug="w",
+        cluster_slug="c",
+        outcome="scale",
+        primary_failure_or_win_reason="Strong VietQR conversion",
+        features_snapshot={
+            "pain": 80.0,
+            "frequency": 75.0,
+            "monetization": 85.0,
+            "market": 70.0,
+            "competition_gap": 80.0,
+            "growth": 90.0,
+        },
+    )
+    pm_kill = StudioPostmortemDoc(
+        app_id="tarot-flop",
+        experiment_id="exp-2",
+        watch_slug="w",
+        cluster_slug="c2",
+        outcome="kill",
+        primary_failure_or_win_reason="No willingness to pay",
+        features_snapshot={
+            "odi": 0.40,
+            "freq": 0.50,
+            "wtp": 0.20,
+            "trend": 0.30,
+            "feasibility": 0.60,
+        },
+    )
+    pm_pivot = StudioPostmortemDoc(
+        app_id="tarot-pivot",
+        experiment_id="exp-3",
+        watch_slug="w",
+        cluster_slug="c3",
+        outcome="pivot",
+        primary_failure_or_win_reason="Needs B2B angle",
+        features_snapshot={
+            "odi": 0.60,
+            "freq": 0.60,
+            "wtp": 0.50,
+            "trend": 0.50,
+            "feasibility": 0.60,
+        },
+    )
+
+    samples = build_calibration_training_samples(
+        reviews=[], postmortems=[pm_scale, pm_kill, pm_pivot]
+    )
+    assert len(samples) == 2
+    assert samples[0]["label"] == 1
+    assert samples[0]["weight"] == 2.0
+    assert samples[0]["source"] == "postmortem"
+    assert samples[0]["features"]["odi"] == 0.80
+    assert samples[0]["features"]["freq"] == 0.75
+    assert samples[0]["features"]["wtp"] == 0.85
+    assert samples[0]["features"]["trend"] == 0.90
+    assert samples[0]["features"]["feasibility"] == 0.75
+
+    assert samples[1]["label"] == 0
+    assert samples[1]["weight"] == 2.0
+    assert samples[1]["source"] == "postmortem"
+
+
+def test_fit_calibrated_weights_postmortems_shift_weights_more_than_equal_reviews():
+    from analysis.calibration import (
+        calibrate_weights_from_reviews,
+        fit_calibrated_weights,
+    )
+    from persistence.models.corpus import OpportunityReviewDoc
+
+    assert fit_calibrated_weights is calibrate_weights_from_reviews
+
+    # Base reviews: WTP predicts approve, trend is constant
+    base_reviews = []
+    for i in range(4):
+        base_reviews.append(
+            OpportunityReviewDoc(
+                watch_slug="w",
+                cluster_slug=f"rev-pos-{i}",
+                label="approve",
+                feature_snapshot={
+                    "odi": 0.60,
+                    "freq": 0.50,
+                    "wtp": 0.95,
+                    "trend": 0.50,
+                    "feasibility": 0.60,
+                },
+            )
+        )
+        base_reviews.append(
+            OpportunityReviewDoc(
+                watch_slug="w",
+                cluster_slug=f"rev-neg-{i}",
+                label="reject",
+                feature_snapshot={
+                    "odi": 0.60,
+                    "freq": 0.50,
+                    "wtp": 0.10,
+                    "trend": 0.50,
+                    "feasibility": 0.60,
+                },
+            )
+        )
+
+    # Extra signal: trend strongly predicts scale/approve, while wtp is constant
+    trend_pos_snap = {
+        "odi": 0.60,
+        "freq": 0.50,
+        "wtp": 0.50,
+        "trend": 0.98,
+        "feasibility": 0.60,
+    }
+    trend_neg_snap = {
+        "odi": 0.60,
+        "freq": 0.50,
+        "wtp": 0.50,
+        "trend": 0.05,
+        "feasibility": 0.60,
+    }
+
+    extra_reviews = [
+        OpportunityReviewDoc(
+            watch_slug="w",
+            cluster_slug=f"extra-pos-{i}",
+            label="approve",
+            feature_snapshot=dict(trend_pos_snap),
+        )
+        for i in range(2)
+    ] + [
+        OpportunityReviewDoc(
+            watch_slug="w",
+            cluster_slug=f"extra-neg-{i}",
+            label="reject",
+            feature_snapshot=dict(trend_neg_snap),
+        )
+        for i in range(2)
+    ]
+
+    postmortems = [
+        StudioPostmortemDoc(
+            app_id=f"scale-{i}",
+            watch_slug="w",
+            cluster_slug=f"pm-pos-{i}",
+            outcome="scale",
+            primary_failure_or_win_reason="Organic viral growth",
+            features_snapshot=dict(trend_pos_snap),
+        )
+        for i in range(2)
+    ] + [
+        StudioPostmortemDoc(
+            app_id=f"kill-{i}",
+            watch_slug="w",
+            cluster_slug=f"pm-neg-{i}",
+            outcome="kill",
+            primary_failure_or_win_reason="Stagnant trend",
+            features_snapshot=dict(trend_neg_snap),
+        )
+        for i in range(2)
+    ]
+
+    cal_with_extra_reviews = fit_calibrated_weights(base_reviews + extra_reviews)
+    cal_with_postmortems = fit_calibrated_weights(
+        base_reviews, postmortems=postmortems
+    )
+
+    assert cal_with_extra_reviews.method == "logistic_regression"
+    assert cal_with_postmortems.method == "logistic_regression"
+    assert cal_with_postmortems.sample_count == len(base_reviews) + len(postmortems)
+    # 2.0x sample_weight on postmortems must shift trend weight strictly higher than 1.0x reviews
+    assert (
+        cal_with_postmortems.weights["trend"]
+        > cal_with_extra_reviews.weights["trend"]
+    )
+
