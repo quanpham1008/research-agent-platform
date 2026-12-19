@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 import logging
-from typing import Any, Callable, Sequence
+from typing import Any, Awaitable, Callable, Sequence, TypeVar
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
@@ -63,8 +64,62 @@ class LLMExtractionStats:
     llm_extracted: int = 0
     dropped_non_pain: int = 0
     llm_calls: int = 0
+    split_retries: int = 0
     rate_limited: bool = False
     embedded_count: int = 0
+
+
+_T = TypeVar("_T")
+_R = TypeVar("_R")
+
+
+async def _call_batch_with_split_retry(
+    batch: Sequence[_T],
+    call_fn: Callable[[Sequence[_T]], Awaitable[Sequence[_R]]],
+) -> tuple[list[_R], int, list[_T]]:
+    """Run an async batch extraction call, recursively halving on JSON/ValueError truncation.
+
+    - Propagates `LLMRateLimited` (429) immediately without splitting.
+    - Stops recursing when `len(batch) <= 2` and returns those items in `failed_items`
+      so only the atomic failing sub-batch falls back to heuristic extraction.
+    """
+    if not batch:
+        return [], 0, []
+    try:
+        results = await call_fn(batch)
+        return list(results), 0, []
+    except LLMRateLimited:
+        raise
+    except (json.JSONDecodeError, ValueError) as exc:
+        if len(batch) <= 2:
+            logger.warning(
+                "Atomic LLM extraction sub-batch (size=%d) failed JSON parse; falling back to heuristic: %s",
+                len(batch),
+                type(exc).__name__,
+            )
+            return [], 0, list(batch)
+        mid = len(batch) // 2
+        logger.warning(
+            "LLM extraction batch (size=%d) failed JSON parse (%s); splitting into %d + %d",
+            len(batch),
+            type(exc).__name__,
+            mid,
+            len(batch) - mid,
+        )
+        left_res, left_splits, left_failed = await _call_batch_with_split_retry(
+            batch[:mid], call_fn
+        )
+        right_res, right_splits, right_failed = await _call_batch_with_split_retry(
+            batch[mid:], call_fn
+        )
+        return (
+            [*left_res, *right_res],
+            1 + left_splits + right_splits,
+            [*left_failed, *right_failed],
+        )
+
+
+_extract_batch_resilient = _call_batch_with_split_retry
 
 
 def verify_verbatim_quote(quote: str, source_text: str) -> bool:
@@ -238,12 +293,11 @@ async def enrich_signals_with_llm(
     )
     to_extract = uncached[: max(0, settings.llm_extract_max_items)]
 
-    newly_extracted: list[ExtractedPainDoc] = []
-    batch_size = max(1, settings.llm_extract_batch_size)
-    for start in range(0, len(to_extract), batch_size):
-        batch = to_extract[start : start + batch_size]
+    async def _invoke_sub_batch(
+        sub_batch: Sequence[PainSignal],
+    ) -> list[tuple[PainSignal, dict[str, Any]]]:
         payload_items = []
-        for idx, sig in enumerate(batch):
+        for idx, sig in enumerate(sub_batch):
             it = items_by_id.get(sig.item_id)
             snippet = (
                 f"{it.title} — {it.text}"
@@ -265,14 +319,35 @@ async def enrich_signals_with_llm(
             {"role": "system", "content": _SYSTEM_PROMPT},
             {"role": "user", "content": f"Extract pain points from these items:\n{payload_items}"},
         ]
+        resp = await llm_fn(
+            settings,
+            messages,
+            None,
+            max_tokens=settings.llm_extract_max_tokens,
+        )
+        stats.llm_calls += 1
+
+        results = resp.get("results", []) if isinstance(resp, dict) else []
+        by_idx: dict[int, dict[str, Any]] = {}
+        for entry in results:
+            if isinstance(entry, dict) and isinstance(entry.get("idx"), int):
+                by_idx[entry["idx"]] = entry
+
+        return [
+            (sig, by_idx[idx])
+            for idx, sig in enumerate(sub_batch)
+            if idx in by_idx
+        ]
+
+    newly_extracted: list[ExtractedPainDoc] = []
+    batch_size = max(1, settings.llm_extract_batch_size)
+    for start in range(0, len(to_extract), batch_size):
+        batch = to_extract[start : start + batch_size]
         try:
-            resp = await llm_fn(
-                settings,
-                messages,
-                None,
-                max_tokens=max(settings.openai_max_tokens_extract, 1500),
+            pairs, split_count, _failed = await _call_batch_with_split_retry(
+                batch, _invoke_sub_batch
             )
-            stats.llm_calls += 1
+            stats.split_retries += split_count
         except LLMRateLimited as exc:
             logger.warning("Gateway 429 during batch LLM extraction: %s", exc)
             stats.rate_limited = True
@@ -282,16 +357,7 @@ async def enrich_signals_with_llm(
             stats.rate_limited = True
             break
 
-        results = resp.get("results", []) if isinstance(resp, dict) else []
-        by_idx: dict[int, dict[str, Any]] = {}
-        for entry in results:
-            if isinstance(entry, dict) and isinstance(entry.get("idx"), int):
-                by_idx[entry["idx"]] = entry
-
-        for idx, sig in enumerate(batch):
-            raw = by_idx.get(idx)
-            if raw is None:
-                continue
+        for sig, raw in pairs:
             item = items_by_id.get(sig.item_id) or ItemDoc(
                 id=sig.item_id,
                 platform=sig.platform,
