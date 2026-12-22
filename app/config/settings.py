@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     app_name: str = "Research Agent Platform"
     debug: bool = False
 
+    # Cloudflare Access guard (app/security/cf_access.py). Empty team domain = disabled (local dev).
+    cf_access_team_domain: str = Field(default="", alias="CF_ACCESS_TEAM_DOMAIN")
+    cf_access_aud: str = Field(default="", alias="CF_ACCESS_AUD")
+
     mongodb_uri: str = Field(default="mongodb://localhost:27017", alias="MONGODB_URI")
     mongodb_db: str = Field(default="research_agent", alias="MONGODB_DB")
 

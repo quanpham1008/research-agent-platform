@@ -4,351 +4,152 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Research Agent Platform — Review & Discovery Dashboard</title>
+  <link rel="icon" href="data:," />
+  <link rel="icon" href="data:," />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/ui-kit/tokens.css?v=36f3ebe2" />
+  <link rel="stylesheet" href="/static/ui-kit/components.css?v=5a04e7bf" />
+  <script src="/static/ui-kit/guide-drawer.js?v=407d3991" defer></script>
   <style>
-    :root {
-      --bg: #0b0f17;
-      --panel: #121826;
-      --panel-2: #182032;
-      --border: #253048;
-      --text: #e6ecf5;
-      --muted: #8b9bb8;
-      --accent: #3b82f6;
-      --accent-hover: #2563eb;
-      --green: #10b981;
-      --amber: #f59e0b;
-      --red: #ef4444;
-      --purple: #8b5cf6;
-      --radius: 10px;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-    }
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 14px 24px;
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
-      position: sticky;
-      top: 0;
-      z-index: 20;
-    }
-    header h1 {
-      margin: 0;
-      font-size: 17px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      padding: 2px 9px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      color: var(--muted);
-    }
-    .pill.build, .pill.approve, .pill.rising, .pill.persistent, .pill.go, .pill.scale { color: #34d399; border-color: rgba(16,185,129,0.4); background: rgba(16,185,129,0.12); }
-    .pill.review, .pill.watch, .pill.steady, .pill.emerging, .pill.validating, .pill.pivot, .pill.re-architect { color: #fbbf24; border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.12); }
-    .pill.skip, .pill.reject, .pill.spike, .pill.declining, .pill.high, .pill.kill { color: #f87171; border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.12); }
-    .pill.info { color: #60a5fa; border-color: rgba(59,130,246,0.4); background: rgba(59,130,246,0.12); }
-    .layout {
-      display: grid;
-      grid-template-columns: 270px 1fr;
-      min-height: calc(100vh - 57px);
-    }
-    aside {
-      background: var(--panel);
-      border-right: 1px solid var(--border);
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-    main {
-      padding: 20px 24px 48px;
-      max-width: 1280px;
-      width: 100%;
-    }
-    .section-label {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--muted);
-      margin-bottom: 8px;
-      font-weight: 600;
-    }
-    .watch-item {
-      padding: 10px 12px;
-      border-radius: 8px;
-      border: 1px solid transparent;
-      cursor: pointer;
-      margin-bottom: 6px;
-      background: transparent;
-      color: var(--text);
-      width: 100%;
-      text-align: left;
-      transition: all 0.15s;
-    }
-    .watch-item:hover { background: var(--panel-2); }
-    .watch-item.active {
-      background: rgba(59,130,246,0.14);
-      border-color: rgba(59,130,246,0.45);
-    }
-    .watch-item .slug { font-weight: 600; font-size: 13px; display: block; }
-    .watch-item .meta { font-size: 11px; color: var(--muted); }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      padding: 7px 13px;
-      border-radius: 8px;
-      font-size: 13px;
-      font-weight: 500;
-      border: 1px solid var(--border);
-      background: var(--panel-2);
-      color: var(--text);
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
-    }
-    .btn:hover { background: #212c44; border-color: #3a4c70; }
-    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .btn.primary:hover { background: var(--accent-hover); }
-    .btn.sm { padding: 4px 10px; font-size: 12px; }
-    .btn.approve.selected { background: rgba(16,185,129,0.22); border-color: var(--green); color: #6ee7b7; }
-    .btn.watch.selected { background: rgba(245,158,11,0.22); border-color: var(--amber); color: #fcd34d; }
-    .btn.reject.selected { background: rgba(239,68,68,0.22); border-color: var(--red); color: #fca5a5; }
-    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-      gap: 12px;
-      margin-bottom: 18px;
-    }
-    .kpi {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 14px 16px;
-    }
-    .kpi .label { font-size: 12px; color: var(--muted); }
-    .kpi .value { font-size: 22px; font-weight: 700; margin-top: 4px; }
-    .kpi .sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
-    .tabs {
-      display: flex;
-      gap: 8px;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 18px;
-      flex-wrap: wrap;
-    }
-    .tab {
-      padding: 9px 14px;
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--muted);
-      background: transparent;
-      border: none;
-      border-bottom: 2px solid transparent;
-      cursor: pointer;
-    }
-    .tab.active { color: var(--text); border-bottom-color: var(--accent); }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 16px 18px;
-      margin-bottom: 12px;
-    }
-    .opp-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .opp-title { font-size: 15px; font-weight: 600; margin: 0 0 6px; }
-    .opp-score {
-      font-size: 20px;
-      font-weight: 700;
-      min-width: 72px;
-      text-align: right;
-    }
-    .meta-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-      font-size: 12px;
-      color: var(--muted);
-      margin: 8px 0 12px;
-    }
-    .review-bar {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      flex-wrap: wrap;
-      padding-top: 10px;
-      border-top: 1px solid var(--border);
-    }
-    input[type="text"], textarea, select {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      color: var(--text);
-      border-radius: 7px;
-      padding: 6px 10px;
-      font-size: 13px;
-      font-family: inherit;
-    }
+    /* Page-specific rules only; everything else comes from the ui-kit. */
+    .opp-header { display: flex; justify-content: space-between; gap: 12px; flex-wrap: nowrap; }
+    .opp-header > div:first-child { min-width: 0; }
+    .section-title { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+    .section-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 20px 0 12px; }
+    .section-bar .section-title { margin: 0; }
+    .segmented { display: inline-flex; gap: 6px; }
+    .toolbar-card { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    .toolbar-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .toolbar-start { justify-content: flex-start; }
+    .toolbar-start .muted { margin-left: auto; }
+
+    .alert-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .alert-title { font-weight: 600; flex: 1 1 260px; min-width: 0; }
+    .alert-head .btn { margin-left: auto; }
+    .alert-msg { margin-top: 6px; font-size: 13px; }
+    .alert-card.is-ack { opacity: 0.75; }
+    .alert-card code, .prose code { font-family: var(--font-num); font-size: 12px; background: var(--surface-subtle); padding: 1px 4px; border-radius: 4px; }
+    .opp-title { margin: 0 0 4px; font-size: 16px; }
+    .opp-score { text-align: right; min-width: 88px; flex: none; font-family: var(--font-num); font-size: 22px; font-weight: 600; }
+    @media (max-width: 860px) { .alert-title { flex-basis: 100%; order: 5; } .opp-header { flex-wrap: wrap; } .opp-score { text-align: left; display: flex; gap: 8px; align-items: baseline; } }
+    .meta-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--ink-muted); margin: 8px 0 12px; }
+    .meta-row code { font-family: var(--font-num); font-size: 12px; }
+    .review-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--border); }
     .note-input { flex: 1; min-width: 180px; }
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
-    th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
-    pre.md {
-      white-space: pre-wrap;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12.5px;
-      line-height: 1.6;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 16px;
-      max-height: 70vh;
-      overflow: auto;
-    }
-    .toast {
-      position: fixed;
-      bottom: 20px;
-      right: 20px;
-      background: #1d2940;
-      border: 1px solid var(--accent);
-      color: var(--text);
-      padding: 10px 16px;
-      border-radius: 8px;
-      font-size: 13px;
-      display: none;
-      z-index: 50;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
-    }
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.7);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-      z-index: 40;
-    }
-    .modal-backdrop.open { display: flex; }
-    .modal {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      max-width: 860px;
-      width: 100%;
-      max-height: 88vh;
-      overflow: auto;
-      padding: 20px 22px;
-    }
-    .modal-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 14px;
-    }
-    .form-row { margin-bottom: 12px; display: flex; flex-direction: column; gap: 5px; }
-    .form-row label { font-size: 12px; color: var(--muted); }
-    .actions-stack { display: flex; flex-direction: column; gap: 7px; }
-    @media (max-width: 860px) {
-      .layout { grid-template-columns: 1fr; }
-      aside { border-right: none; border-bottom: 1px solid var(--border); }
-    }
+    .cell-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .weights-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 8px; }
+    /* Map domain status words used by the JS to ui-kit tones (see DESIGN.md "Status semantics"). */
+    .pill.build, .pill.approve, .pill.rising, .pill.persistent, .pill.go, .pill.scale, .pill.done { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+    .pill.review, .pill.watch, .pill.steady, .pill.emerging, .pill.validating, .pill.pivot, .pill.re-architect, .pill.running { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+    .pill.skip, .pill.reject, .pill.spike, .pill.declining, .pill.high, .pill.kill, .pill.failed { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+    .btn.approve.selected { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+    .btn.watch.selected { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+    .btn.reject.selected { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+    @media (min-width: 861px) { .weights-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
   </style>
 </head>
 <body>
-  <header>
-    <h1>
-      <span>Research Agent Platform</span>
-      <span class="pill info">HITL Review UI</span>
-    </h1>
-    <div style="display:flex;gap:8px;align-items:center;">
-      <button class="btn sm" onclick="openWatchModal()">+ New Watch</button>
-      <button class="btn sm" onclick="runCalibrate()">Calibrate Weights</button>
-      <button class="btn sm primary" onclick="refreshAll()">Refresh</button>
-    </div>
-  </header>
+  <div class="app">
+    <header class="topbar">
+      <span class="brand">Research Desk</span>
+      <label class="muted" for="watch-select">Watch</label>
+      <select id="watch-select" class="context-select"></select>
+      <div class="topbar-actions">
+        <button class="btn" type="button" data-action="new-watch">+ Watch</button>
+        <button class="btn" type="button" data-action="job" data-kind="collect">Chạy Collect</button>
+        <button class="btn" type="button" data-action="job" data-kind="analyze">Chạy Analyze</button>
+        <button class="btn" type="button" data-action="refresh">Làm mới</button>
+      </div>
+      <details class="topbar-more">
+        <summary class="btn">Thao tác ▾</summary>
+        <div class="menu">
+          <button class="btn" type="button" data-action="new-watch">+ Watch</button>
+          <button class="btn" type="button" data-action="job" data-kind="collect">Chạy Collect</button>
+          <button class="btn" type="button" data-action="job" data-kind="analyze">Chạy Analyze</button>
+          <button class="btn" type="button" data-action="refresh">Làm mới</button>
+        </div>
+      </details>
+    </header>
+    <nav class="sidenav" aria-label="Màn hình">
+      <div class="nav-label">Màn hình</div>
+      <button class="nav-item" type="button" data-screen="opportunities">Cơ hội &amp; Review</button>
+      <button class="nav-item" type="button" data-screen="report">Báo cáo Discovery</button>
+      <button class="nav-item" type="button" data-screen="alerts">Cảnh báo &amp; Quota</button>
+      <button class="nav-item" type="button" data-screen="scout">Niche Scout &amp; Jobs</button>
+      <button class="nav-item" type="button" data-screen="portfolio">Portfolio FinOps</button>
+      <div class="nav-label">Hệ thống</div>
+      <button class="nav-item" type="button" data-screen="weights">Trọng số chấm điểm</button>
+    </nav>
+    <main class="content">
+      <div class="error-banner" id="error-banner" role="alert"></div>
 
-  <div class="layout">
-    <aside>
-      <div>
-        <div class="section-label">Watches</div>
-        <div id="watch-list"><div style="color:var(--muted);font-size:12px;">Đang tải...</div></div>
-      </div>
-      <div>
-        <div class="section-label">Thao tác nhanh</div>
-        <div class="actions-stack">
-          <button class="btn sm" onclick="triggerJob('collect')">Chạy Collect (watch này)</button>
-          <button class="btn sm" onclick="triggerJob('analyze')">Chạy Analyze (watch này)</button>
-          <button class="btn sm" onclick="triggerCleanup()">Dọn raw text &gt;180 ngày</button>
+      <section class="screen" id="screen-opportunities">
+        <div class="screen-head">
+          <div><h1>Cơ hội &amp; Review</h1><p class="screen-summary" data-guide-summary="opportunities"></p></div>
+          <button class="guide-btn" type="button" data-action="open-guide" data-guide="opportunities">? Hướng dẫn <kbd>?</kbd></button>
         </div>
-      </div>
-      <div>
-        <div class="section-label">Trọng số chấm điểm hiện tại</div>
-        <div id="weights-box" style="font-size:12px;color:var(--muted);">Đang tải...</div>
-      </div>
-    </aside>
+        <div class="kpi-grid">
+          <div class="kpi"><div class="label">Watches hoạt động</div><div class="value" id="kpi-watches">0</div><div class="sub" id="kpi-watch-selected">Chưa chọn watch</div></div>
+          <div class="kpi"><div class="label">Cơ hội (watch hiện tại)</div><div class="value" id="kpi-opps">0</div><div class="sub" id="kpi-builds">0 BUILD</div></div>
+          <div class="kpi"><div class="label">Đã gắn nhãn HITL</div><div class="value" id="kpi-reviews">0</div><div class="sub" id="kpi-cal-method">default_prior</div></div>
+          <div class="kpi"><div class="label">Cảnh báo chưa xem</div><div class="value" id="kpi-alerts">0</div><div class="sub" id="kpi-alerts-scope">Của watch đang chọn</div></div>
+        </div>
+        <div id="tab-opportunities"></div>
+      </section>
 
-    <main>
-      <div class="kpi-grid">
-        <div class="kpi">
-          <div class="label">Watches hoạt động</div>
-          <div class="value" id="kpi-watches">0</div>
-          <div class="sub" id="kpi-watch-selected">Chưa chọn watch</div>
+      <section class="screen" id="screen-report" hidden>
+        <div class="screen-head">
+          <div><h1>Báo cáo Discovery</h1><p class="screen-summary" data-guide-summary="report"></p></div>
+          <button class="guide-btn" type="button" data-action="open-guide" data-guide="report">? Hướng dẫn <kbd>?</kbd></button>
         </div>
-        <div class="kpi">
-          <div class="label">Cơ hội (watch hiện tại)</div>
-          <div class="value" id="kpi-opps">0</div>
-          <div class="sub" id="kpi-builds">0 BUILD</div>
-        </div>
-        <div class="kpi">
-          <div class="label">Đã gắn nhãn HITL</div>
-          <div class="value" id="kpi-reviews">0</div>
-          <div class="sub" id="kpi-cal-method">default_prior</div>
-        </div>
-        <div class="kpi">
-          <div class="label">Cảnh báo chưa đọc</div>
-          <div class="value" id="kpi-alerts">0</div>
-          <div class="sub">Alerts &amp; Quota</div>
-        </div>
-      </div>
+        <div id="tab-report"></div>
+      </section>
 
-      <div class="tabs">
-        <button class="tab active" data-tab="opportunities" onclick="switchTab('opportunities')">Cơ hội &amp; Review (HITL)</button>
-        <button class="tab" data-tab="report" onclick="switchTab('report')">Báo cáo Discovery</button>
-        <button class="tab" data-tab="alerts" onclick="switchTab('alerts')">Cảnh báo &amp; Quota</button>
-        <button class="tab" data-tab="scout" onclick="switchTab('scout')">Niche Scout &amp; Jobs</button>
-        <button class="tab" data-tab="portfolio" onclick="switchTab('portfolio')">Portfolio FinOps &amp; 14-Day Experiments</button>
-      </div>
+      <section class="screen" id="screen-alerts" hidden>
+        <div class="screen-head">
+          <div><h1>Cảnh báo &amp; Quota</h1><p class="screen-summary" data-guide-summary="alerts"></p></div>
+          <button class="guide-btn" type="button" data-action="open-guide" data-guide="alerts">? Hướng dẫn <kbd>?</kbd></button>
+        </div>
+        <div id="tab-alerts"></div>
+      </section>
 
-      <section id="tab-opportunities"></section>
-      <section id="tab-report" style="display:none;"></section>
-      <section id="tab-alerts" style="display:none;"></section>
-      <section id="tab-scout" style="display:none;"></section>
-      <section id="tab-portfolio" style="display:none;"></section>
+      <section class="screen" id="screen-scout" hidden>
+        <div class="screen-head">
+          <div><h1>Niche Scout &amp; Jobs</h1><p class="screen-summary" data-guide-summary="scout"></p></div>
+          <button class="guide-btn" type="button" data-action="open-guide" data-guide="scout">? Hướng dẫn <kbd>?</kbd></button>
+        </div>
+        <div id="tab-scout"></div>
+      </section>
+
+      <section class="screen" id="screen-portfolio" hidden>
+        <div class="screen-head">
+          <div><h1>Portfolio FinOps</h1><p class="screen-summary" data-guide-summary="portfolio"></p></div>
+          <button class="guide-btn" type="button" data-action="open-guide" data-guide="portfolio">? Hướng dẫn <kbd>?</kbd></button>
+        </div>
+        <div id="tab-portfolio"></div>
+      </section>
+
+      <section class="screen" id="screen-weights" hidden>
+        <div class="screen-head">
+          <div><h1>Trọng số chấm điểm</h1><p class="screen-summary" data-guide-summary="weights"></p></div>
+          <button class="guide-btn" type="button" data-action="open-guide" data-guide="weights">? Hướng dẫn <kbd>?</kbd></button>
+        </div>
+        <div class="card">
+          <h2 class="section-title">Trọng số hiện hành</h2>
+          <div id="weights-box" class="muted">Đang tải...</div>
+          <div class="toolbar-actions" style="margin-top:16px">
+            <button class="btn primary" type="button" data-action="calibrate" id="btn-calibrate">Hiệu chỉnh trọng số</button>
+            <span class="muted" id="calibrate-hint"></span>
+          </div>
+        </div>
+        <div class="card">
+          <h2 class="section-title">Bảo trì</h2>
+          <p class="muted" style="margin:0 0 12px">Xoá vĩnh viễn văn bản gốc cũ hơn 180 ngày; số liệu tổng hợp được giữ lại.</p>
+          <button class="btn" type="button" data-action="cleanup">Dọn raw text &gt; 180 ngày</button>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -406,7 +207,7 @@
   <div class="modal-backdrop" id="postmortem-modal">
     <div class="modal" style="max-width:540px;">
       <div class="modal-header">
-        <h3 style="margin:0;font-size:16px;">Record Studio Postmortem</h3>
+        <h3 style="margin:0;font-size:16px;">Ghi postmortem</h3>
         <button class="btn sm" onclick="closeModal('postmortem-modal')">Đóng</button>
       </div>
       <div class="form-row">
@@ -452,7 +253,7 @@
   <div class="modal-backdrop" id="experiment-modal">
     <div class="modal" style="max-width:540px;">
       <div class="modal-header">
-        <h3 style="margin:0;font-size:16px;">New / Update 14-Day Experiment</h3>
+        <h3 style="margin:0;font-size:16px;">Tạo / cập nhật thí nghiệm 14 ngày</h3>
         <button class="btn sm" onclick="closeModal('experiment-modal')">Đóng</button>
       </div>
       <div class="form-row">
@@ -529,6 +330,9 @@
       experiments: [],
       postmortems: [],
       finops: { configured: false, snapshots: [] },
+      noteDrafts: {},
+      alertScope: 'watch',
+      alertLimit: 10,  // unsaved review notes keyed by `${watch}:${cluster}`, kept across re-renders
     };
 
     function toast(msg) {
@@ -543,11 +347,42 @@
       return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     }
 
+    const API_TIMEOUT_MS = 15000;
+
+    // "20/12/2026 23:00 (2 ngày trước)" from an ISO string; falls back to the raw value.
+    function fmtDate(iso) {
+      if (!iso) return '—';
+      const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + 'Z');
+      if (isNaN(d)) return String(iso);
+      const pad = n => String(n).padStart(2, '0');
+      const mins = Math.round((Date.now() - d) / 60000);
+      const ago = mins < 60 ? `${mins} phút trước` : mins < 1440 ? `${Math.round(mins / 60)} giờ trước` : `${Math.round(mins / 1440)} ngày trước`;
+      return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())} (${ago})`;
+    }
+
+    function fmtDateHtml(iso) {
+      const t = fmtDate(iso);
+      const m = t.match(/^(.*) \((.*)\)$/);
+      return `<span class="date-val">${m ? `${esc(m[1])} <span class="ago">(${esc(m[2])})</span>` : esc(t)}</span>`;
+    }
+
     async function api(path, opts = {}) {
-      const res = await fetch(path, {
-        headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
-        ...opts,
-      });
+      const { timeoutMs = API_TIMEOUT_MS, ...fetchOpts } = opts;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      let res;
+      try {
+        res = await fetch(path, {
+          ...fetchOpts,
+          headers: { 'Content-Type': 'application/json', ...(fetchOpts.headers || {}) },
+          signal: ctrl.signal,
+        });
+      } catch (err) {
+        if (err.name === 'AbortError') throw new Error(`timeout sau ${Math.round(timeoutMs / 1000)}s (${path})`);
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
       if (!res.ok) {
         const txt = await res.text();
         throw new Error(`${res.status}: ${txt}`);
@@ -555,83 +390,153 @@
       return res.json();
     }
 
-    function switchTab(tab) {
-      state.activeTab = tab;
-      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-      ['opportunities', 'report', 'alerts', 'scout', 'portfolio'].forEach(t => {
-        document.getElementById('tab-' + t).style.display = (t === tab) ? 'block' : 'none';
-      });
-      if (tab === 'report') loadReport();
-      if (tab === 'alerts') renderAlertsTab();
-      if (tab === 'scout') renderScoutTab();
-      if (tab === 'portfolio') renderPortfolioTab();
-    }
+    const busy = new Set();
 
-    async function refreshAll() {
+    // Runs fn once at a time per key; disables the clicked button while in flight.
+    async function withBusy(key, btn, fn) {
+      if (busy.has(key)) { toast('Đang chạy, vui lòng đợi...'); return; }
+      busy.add(key);
+      const prevDisabled = btn ? btn.disabled : false;
+      if (btn) btn.disabled = true;
       try {
-        const [watches, reviews, alerts, quotas, jobs, cal, experiments, postmortems, finops] = await Promise.all([
-          api('/api/watches'),
-          api('/api/reviews'),
-          api('/api/alerts?limit=50'),
-          api('/api/quota'),
-          api('/api/jobs?limit=20'),
-          api('/api/reviews/calibration'),
-          api('/api/governance/experiments').catch(() => []),
-          api('/api/governance/postmortems').catch(() => []),
-          api('/api/governance/finops').catch(() => ({ configured: false, snapshots: [] })),
-        ]);
-        state.watches = watches;
-        state.reviewsByKey = {};
-        reviews.forEach(r => { state.reviewsByKey[`${r.watch_slug}:${r.cluster_slug}`] = r; });
-        state.alerts = alerts;
-        state.quotas = quotas;
-        state.jobs = jobs;
-        state.calibration = cal;
-        state.experiments = experiments || [];
-        state.postmortems = postmortems || [];
-        state.finops = finops || { configured: false, snapshots: [] };
-
-        if (!state.selectedSlug && watches.length > 0) {
-          state.selectedSlug = watches[0].slug;
-        }
-        renderSidebar();
-        renderKPIs();
-        if (state.selectedSlug) {
-          await selectWatch(state.selectedSlug, false);
-        } else {
-          renderOpportunities();
-        }
-        if (state.activeTab === 'alerts') renderAlertsTab();
-        if (state.activeTab === 'scout') renderScoutTab();
-        if (state.activeTab === 'portfolio') renderPortfolioTab();
-      } catch (err) {
-        toast('Lỗi tải dữ liệu: ' + err.message);
+        return await fn();
+      } finally {
+        busy.delete(key);
+        if (btn && btn.isConnected) btn.disabled = prevDisabled;
       }
     }
 
-    function renderSidebar() {
-      const list = document.getElementById('watch-list');
-      if (!state.watches.length) {
-        list.innerHTML = '<div style="color:var(--muted);font-size:12px;">Chưa có watch nào. Bấm "+ New Watch" để tạo.</div>';
+    function showError(msg) {
+      const el = document.getElementById('error-banner');
+      el.textContent = msg || '';
+      el.style.display = msg ? 'block' : 'none';
+    }
+
+    const SCREENS = ['opportunities', 'report', 'alerts', 'scout', 'portfolio', 'weights'];
+
+    function showScreen(id) {
+      if (!SCREENS.includes(id)) id = 'opportunities';
+      state.activeTab = id;
+      SCREENS.forEach(t => { document.getElementById('screen-' + t).hidden = (t !== id); });
+      document.querySelectorAll('.nav-item[data-screen]').forEach(b => {
+        if (b.dataset.screen === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      });
+      if (location.hash.slice(1) !== id) history.replaceState(null, '', '#' + id);
+      if (id === 'report') loadReport();
+      if (id === 'alerts') renderAlertsTab();
+      if (id === 'scout') renderScoutTab();
+      if (id === 'portfolio') renderPortfolioTab();
+      if (id === 'weights') { renderSidebar(); updateCalibrateGate(); }
+    }
+
+    async function refreshAll() {
+      // Each endpoint degrades independently so one failing API cannot blank the whole dashboard.
+      const sources = [
+        ['watches', '/api/watches', []],
+        ['reviews', '/api/reviews', []],
+        ['alerts', '/api/alerts?limit=200', []],
+        ['quotas', '/api/quota', []],
+        ['jobs', '/api/jobs?limit=20', []],
+        ['calibration', '/api/reviews/calibration', null],
+        ['experiments', '/api/governance/experiments', []],
+        ['postmortems', '/api/governance/postmortems', []],
+        ['finops', '/api/governance/finops', { configured: false, snapshots: [] }],
+      ];
+      const results = await Promise.allSettled(sources.map(([, path]) => api(path)));
+      const data = {};
+      const failed = [];
+      results.forEach((r, i) => {
+        const [key, path, fallback] = sources[i];
+        if (r.status === 'fulfilled') {
+          data[key] = r.value ?? fallback;
+        } else {
+          data[key] = fallback;
+          failed.push(`${path} → ${r.reason && r.reason.message ? r.reason.message : r.reason}`);
+        }
+      });
+
+      state.watches = data.watches || [];
+      state.reviewsByKey = {};
+      (data.reviews || []).forEach(r => { state.reviewsByKey[`${r.watch_slug}:${r.cluster_slug}`] = r; });
+      state.alerts = data.alerts || [];
+      state.quotas = data.quotas || [];
+      state.jobs = data.jobs || [];
+      state.calibration = data.calibration;
+      state.experiments = data.experiments || [];
+      state.postmortems = data.postmortems || [];
+      state.finops = data.finops || { configured: false, snapshots: [] };
+
+      showError(failed.length
+        ? `Không tải được ${failed.length}/${sources.length} nguồn dữ liệu (backend/MongoDB có đang chạy?): ${failed.join(' · ')}`
+        : '');
+
+      if (state.selectedSlug && !state.watches.some(w => w.slug === state.selectedSlug)) {
+        state.selectedSlug = null;
+      }
+      if (!state.selectedSlug && state.watches.length > 0) {
+        state.selectedSlug = state.watches[0].slug;
+      }
+      renderSidebar();
+      renderKPIs();
+      if (state.selectedSlug) {
+        await selectWatch(state.selectedSlug, false);
       } else {
-        list.innerHTML = state.watches.map(w => `
-          <button class="watch-item ${w.slug === state.selectedSlug ? 'active' : ''}" onclick="selectWatch('${esc(w.slug)}')">
-            <span class="slug">${esc(w.slug)}</span>
-            <span class="meta">${esc((w.markets || []).map(m => m.toUpperCase()).join('/'))} · ${w.active ? 'active' : 'paused'}</span>
-          </button>
+        state.opportunities = [];
+        renderOpportunities();
+      }
+      if (state.activeTab === 'alerts') renderAlertsTab();
+      if (state.activeTab === 'scout') renderScoutTab();
+      if (state.activeTab === 'portfolio') renderPortfolioTab();
+    }
+
+    function renderSidebar() {
+      const select = document.getElementById('watch-select');
+      if (!state.watches.length) {
+        select.innerHTML = '<option value="" disabled selected>Chưa có watch — bấm + Watch</option>';
+      } else {
+        select.innerHTML = state.watches.map(w => `
+          <option value="${esc(w.slug)}" ${w.slug === state.selectedSlug ? 'selected' : ''}>${esc(w.slug)} · ${esc((w.markets || []).map(m => m.toUpperCase()).join('/'))}${w.active ? '' : ' · tạm dừng'}</option>
         `).join('');
       }
 
       const cal = state.calibration;
-      if (cal && cal.weights) {
+      if (!cal || !cal.weights) {
+        document.getElementById('weights-box').textContent = 'Không có dữ liệu calibration.';
+      } else {
         const w = cal.weights;
         document.getElementById('weights-box').innerHTML = `
-          <div style="margin-bottom:6px;"><span class="pill info">${esc(cal.method)}</span> (${cal.sample_count} mẫu)</div>
-          <div>ODI: <b>${(w.odi*100).toFixed(1)}%</b> · WTP: <b>${(w.wtp*100).toFixed(1)}%</b></div>
-          <div>Freq: <b>${(w.freq*100).toFixed(1)}%</b> · Trend: <b>${(w.trend*100).toFixed(1)}%</b></div>
-          <div>Feasibility: <b>${(w.feasibility*100).toFixed(1)}%</b></div>
+          <div><span class="pill info">${esc(cal.method)}</span> <span class="muted">· ${cal.sample_count} mẫu</span></div>
+          <div class="weights-grid">
+            ${[['ODI', w.odi], ['WTP', w.wtp], ['Tần suất', w.freq], ['Xu hướng', w.trend], ['Khả thi', w.feasibility]].map(([k, v]) => `
+              <div class="kpi"><div class="label">${k}</div><div class="value">${(v * 100).toFixed(1)}%</div></div>`).join('')}
+          </div>
         `;
       }
+      updateCalibrateGate();
+    }
+
+    // Copy each column header into its cells as data-label so .stack-sm tables read as cards on phones.
+    function labelTables(root) {
+      root.querySelectorAll('table').forEach(t => {
+        t.classList.add('stack-sm');
+        const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
+        t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => {
+          if (!td.hasAttribute('colspan')) td.dataset.label = heads[i] || '';
+        }));
+      });
+    }
+
+    const MIN_DECISIVE_SAMPLES = 6; // analysis/calibration.py
+
+    function updateCalibrateGate() {
+      const btn = document.getElementById('btn-calibrate');
+      const hint = document.getElementById('calibrate-hint');
+      if (!btn) return;
+      const c = state.calibration || {};
+      const n = (c.approved_count || 0) + (c.rejected_count || 0);
+      const ok = n >= MIN_DECISIVE_SAMPLES && c.approved_count > 0 && c.rejected_count > 0;
+      btn.disabled = !ok;
+      hint.textContent = ok ? `${n} mẫu sẵn sàng.` : `Cần ≥ ${MIN_DECISIVE_SAMPLES} mẫu, có cả Approve lẫn Reject — đang có ${c.approved_count || 0} Approve, ${c.rejected_count || 0} Reject.`;
     }
 
     function renderKPIs() {
@@ -642,20 +547,29 @@
       document.getElementById('kpi-builds').textContent = `${builds} BUILD`;
       document.getElementById('kpi-reviews').textContent = Object.keys(state.reviewsByKey).length;
       document.getElementById('kpi-cal-method').textContent = state.calibration ? state.calibration.method : 'default_prior';
-      document.getElementById('kpi-alerts').textContent = state.alerts.filter(a => !a.acknowledged).length;
+      document.getElementById('kpi-alerts').textContent = scopedAlerts().filter(a => !a.acknowledged).length;
+      document.getElementById('kpi-alerts-scope').textContent = state.alertScope === 'all' ? 'Tất cả watch' : 'Của watch đang chọn';
     }
 
+    let selectSeq = 0;
+
     async function selectWatch(slug, rerenderSidebar = true) {
+      const seq = ++selectSeq;
       state.selectedSlug = slug;
       if (rerenderSidebar) renderSidebar();
+      let opps = [];
       try {
-        state.opportunities = await api(`/api/watches/${encodeURIComponent(slug)}/opportunities?limit=50`);
+        opps = await api(`/api/watches/${encodeURIComponent(slug)}/opportunities?limit=50`);
       } catch (e) {
-        state.opportunities = [];
+        toast('Lỗi tải cơ hội: ' + e.message);
       }
+      // A newer selection started while this one was in flight: drop the stale result.
+      if (seq !== selectSeq) return;
+      state.opportunities = opps;
       renderKPIs();
       renderOpportunities();
       if (state.activeTab === 'report') loadReport();
+      if (state.activeTab === 'alerts') renderAlertsTab();
     }
 
     function renderOpportunities() {
@@ -672,17 +586,18 @@
         const key = `${state.selectedSlug}:${c.cluster_slug}`;
         const rev = state.reviewsByKey[key];
         const curLabel = rev ? rev.label : null;
-        const curNote = rev ? (rev.note || '') : '';
+        const curNote = key in state.noteDrafts ? state.noteDrafts[key] : (rev ? (rev.note || '') : '');
+        const score = Number.isFinite(Number(c.latest_score)) && c.latest_score !== null ? Number(c.latest_score).toFixed(1) : '–';
         const growth = c.growth_pct !== null && c.growth_pct !== undefined ? `${c.growth_pct > 0 ? '+' : ''}${c.growth_pct}%` : 'n/a';
         return `
           <div class="card">
             <div class="opp-header">
               <div>
                 <h3 class="opp-title">${esc(c.title)}</h3>
-                <div style="font-size:13px;color:var(--muted);">${esc(c.description)}</div>
+                <div style="font-size:13px;color:var(--ink-muted);">${esc(c.description)}</div>
               </div>
               <div class="opp-score">
-                <div>${Number(c.latest_score).toFixed(1)}<span style="font-size:12px;color:var(--muted);">/100</span></div>
+                <div>${score}<span style="font-size:12px;color:var(--ink-muted);">/100</span></div>
                 <span class="pill ${esc((c.latest_verdict || '').toLowerCase())}">${esc(c.latest_verdict)}</span>
               </div>
             </div>
@@ -694,20 +609,22 @@
               ${curLabel ? `<span class="pill ${esc(curLabel)}">HITL: ${esc(curLabel.toUpperCase())}</span>` : ''}
             </div>
             <div class="review-bar">
-              <button class="btn sm approve ${curLabel === 'approve' ? 'selected' : ''}" onclick="submitReview('${esc(c.cluster_slug)}','approve')">Approve</button>
-              <button class="btn sm watch ${curLabel === 'watch' ? 'selected' : ''}" onclick="submitReview('${esc(c.cluster_slug)}','watch')">Watch</button>
-              <button class="btn sm reject ${curLabel === 'reject' ? 'selected' : ''}" onclick="submitReview('${esc(c.cluster_slug)}','reject')">Reject</button>
-              <input class="note-input" type="text" id="note-${esc(c.cluster_slug)}" value="${esc(curNote)}" placeholder="Ghi chú đánh giá của bạn (lý do duyệt/loại)..." />
-              <button class="btn sm primary" onclick="runDeepDive('${esc(c.cluster_slug)}')">Deep-Dive</button>
+              <button class="btn sm approve ${curLabel === 'approve' ? 'selected' : ''}" data-action="review" data-cluster="${esc(c.cluster_slug)}" data-label="approve">Approve</button>
+              <button class="btn sm watch ${curLabel === 'watch' ? 'selected' : ''}" data-action="review" data-cluster="${esc(c.cluster_slug)}" data-label="watch">Watch</button>
+              <button class="btn sm reject ${curLabel === 'reject' ? 'selected' : ''}" data-action="review" data-cluster="${esc(c.cluster_slug)}" data-label="reject">Reject</button>
+              <input class="note-input" type="text" id="note-${esc(c.cluster_slug)}" data-note-key="${esc(key)}" value="${esc(curNote)}" placeholder="Ghi chú đánh giá của bạn (lý do duyệt/loại)..." />
+              <button class="btn sm primary" data-action="deep-dive" data-cluster="${esc(c.cluster_slug)}">Deep-Dive</button>
             </div>
           </div>
         `;
       }).join('');
     }
 
-    async function submitReview(clusterSlug, label) {
+    async function submitReview(clusterSlug, label, btn) {
+      const key = `${state.selectedSlug}:${clusterSlug}`;
       const noteEl = document.getElementById('note-' + clusterSlug);
       const note = noteEl ? noteEl.value : '';
+      return withBusy('review:' + key, btn, async () => {
       try {
         const saved = await api('/api/reviews', {
           method: 'POST',
@@ -718,16 +635,19 @@
             note,
           }),
         });
-        state.reviewsByKey[`${state.selectedSlug}:${clusterSlug}`] = saved;
+        state.reviewsByKey[key] = saved;
+        delete state.noteDrafts[key];
         renderKPIs();
         renderOpportunities();
         toast(`Đã lưu nhãn ${label.toUpperCase()} cho ${clusterSlug}`);
       } catch (err) {
         toast('Lỗi lưu review: ' + err.message);
       }
+      });
     }
 
-    async function runCalibrate() {
+    async function runCalibrate(btn) {
+      return withBusy('calibrate', btn, async () => {
       try {
         const cal = await api('/api/reviews/calibrate', { method: 'POST' });
         state.calibration = cal;
@@ -737,13 +657,16 @@
       } catch (err) {
         toast('Lỗi calibrate: ' + err.message);
       }
+      });
     }
 
-    async function runDeepDive(clusterSlug) {
+    async function runDeepDive(clusterSlug, btn) {
+      return withBusy('deep-dive', btn, async () => {
       toast('Đang chạy deep-dive & kiểm trích dẫn...');
       try {
         const res = await api(`/api/watches/${encodeURIComponent(state.selectedSlug)}/deep-dive`, {
           method: 'POST',
+          timeoutMs: 180000,
           body: JSON.stringify({ cluster_slug: clusterSlug, use_llm: true, run_trends: false }),
         });
         document.getElementById('dd-title').textContent = `Deep-Dive: ${res.cluster_title}`;
@@ -759,6 +682,7 @@
       } catch (err) {
         toast('Lỗi deep-dive: ' + err.message);
       }
+      });
     }
 
     async function loadReport() {
@@ -773,58 +697,91 @@
         box.innerHTML = `
           <div class="card">
             <div class="meta-row" style="margin-top:0;">
-              <span>Tạo lúc: <b>${esc(rep.generated_at)}</b></span>
+              <span>Tạo lúc <b>${esc(fmtDate(rep.generated_at))}</b></span>
               <span class="pill info">${esc(rep.extraction_mode)}</span>
-              <span>Items: <b>${rep.total_items}</b> · Pains: <b>${rep.pain_signal_count}</b> · Opps: <b>${rep.opportunity_count}</b></span>
+              <span><b class="num">${rep.total_items}</b> bản ghi · <b class="num">${rep.pain_signal_count}</b> tín hiệu nỗi đau · <b class="num">${rep.opportunity_count}</b> cơ hội</span>
             </div>
-            <pre class="md">${esc(rep.markdown)}</pre>
+            <div class="prose">${rep.html || `<pre class="md">${esc(rep.markdown)}</pre>`}</div>
           </div>
         `;
       } catch (err) {
-        box.innerHTML = `<div class="card">Chưa có báo cáo discovery cho <b>${esc(state.selectedSlug)}</b>. Bấm <b>Chạy Analyze</b> ở sidebar.</div>`;
+        box.innerHTML = `<div class="card">Chưa có báo cáo discovery cho <b>${esc(state.selectedSlug)}</b>. Bấm <b>Chạy Analyze</b> trên thanh trên cùng.</div>`;
       }
+    }
+
+    // Alert kinds -> ui-kit tone + Vietnamese label (DESIGN.md "Status semantics": BUILD -> ok).
+    const ALERT_KIND = {
+      opportunity_build: { tone: 'ok', label: 'Cơ hội BUILD' },
+      cluster_rising: { tone: 'warn', label: 'Cụm đang tăng' },
+      quota_warning: { tone: 'warn', label: 'Sắp hết quota' },
+      quota_exhausted: { tone: 'danger', label: 'Hết quota' },
+    };
+    const ALERT_PAGE = 10;
+
+    function codeSpans(text) {
+      // esc() first, then turn `x` into <code>x</code> so backticks never show literally.
+      return esc(text).replace(/`([^`]+)`/g, '<code>$1</code>');
+    }
+
+    function scopedAlerts() {
+      if (state.alertScope === 'all' || !state.selectedSlug) return state.alerts;
+      // Alerts with no watch (quota, connector_paused, finops_*) concern every watch, so they always stay in scope.
+      return state.alerts.filter(a => !a.watch_slug || a.watch_slug === state.selectedSlug);
     }
 
     function renderAlertsTab() {
       const box = document.getElementById('tab-alerts');
-      const alertsHtml = state.alerts.length ? state.alerts.map(a => `
-        <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-          <div>
-            <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;">
-              <span class="pill ${esc(a.severity)}">${esc(a.kind)}</span>
-              <b>${esc(a.title)}</b>
-              ${a.acknowledged ? '<span class="pill">ACK</span>' : ''}
-            </div>
-            <div style="font-size:13px;color:var(--muted);">${esc(a.message)}</div>
-          </div>
-          ${!a.acknowledged && a._id ? `<button class="btn sm" onclick="ackAlert('${esc(a._id)}')">Ack</button>` : ''}
-        </div>
-      `).join('') : '<div class="card">Chưa có cảnh báo nào.</div>';
-
       const quotaRows = state.quotas.map(q => `
         <tr>
           <td><code>${esc(q.connector)}</code></td>
-          <td>${esc(q.period)}</td>
-          <td>${q.units_used}</td>
-          <td>${q.calls}</td>
-          <td>${q.exhausted ? '<span class="pill high">EXHAUSTED</span>' : '<span class="pill approve">OK</span>'}</td>
+          <td class="nowrap">${esc(q.period)}</td>
+          <td class="num">${q.units_used}</td>
+          <td class="num">${q.calls}</td>
+          <td>${q.exhausted ? '<span class="pill danger">Hết quota</span>' : '<span class="pill ok">Còn quota</span>'}</td>
         </tr>
-      `).join('') || '<tr><td colspan="5" style="color:var(--muted);">Chưa ghi nhận tiêu thụ quota kỳ này.</td></tr>';
+      `).join('') || '<tr><td colspan="5" class="muted">Kỳ này chưa connector nào dùng quota.</td></tr>';
+
+      const list = scopedAlerts().slice().sort((a, b) => Number(a.acknowledged) - Number(b.acknowledged));
+      const shown = list.slice(0, state.alertLimit || ALERT_PAGE);
+      const unread = list.filter(a => !a.acknowledged).length;
+      const alertsHtml = shown.length ? shown.map(a => {
+        const k = ALERT_KIND[a.kind] || { tone: 'info', label: a.kind };
+        return `
+        <div class="card alert-card${a.acknowledged ? ' is-ack' : ''}">
+          <div class="alert-head">
+            <span class="pill ${k.tone}">${esc(k.label)}</span>
+            ${state.alertScope === 'all' ? `<span class="pill">${esc(a.watch_slug || '')}</span>` : ''}
+            ${a.acknowledged ? '<span class="pill">Đã xem</span>' : ''}
+            <span class="alert-title">${codeSpans(a.title)}</span>
+            ${!a.acknowledged && a._id ? `<button class="btn sm" type="button" data-action="ack-alert" data-alert-id="${esc(a._id)}">Đánh dấu đã xem</button>` : ''}
+          </div>
+          <div class="muted alert-msg">${codeSpans(a.message)}</div>
+        </div>`;
+      }).join('') : `<div class="card muted">Không có cảnh báo cho ${state.alertScope === 'all' ? 'watch nào' : 'watch này'}. Cảnh báo xuất hiện sau khi chạy Analyze.</div>`;
 
       box.innerHTML = `
-        <h3 style="margin:0 0 10px;font-size:14px;">Cảnh báo gần đây</h3>
-        ${alertsHtml}
-        <h3 style="margin:18px 0 10px;font-size:14px;">Quota kỳ hiện tại</h3>
         <div class="card table-wrap">
+          <h2 class="section-title">Quota kỳ hiện tại</h2>
           <table>
-            <thead><tr><th>Connector</th><th>Period</th><th>Units Used</th><th>Calls</th><th>Status</th></tr></thead>
+            <thead><tr><th>Connector</th><th>Kỳ</th><th class="num">Đơn vị đã dùng</th><th class="num">Lượt gọi</th><th>Trạng thái</th></tr></thead>
             <tbody>${quotaRows}</tbody>
           </table>
         </div>
+        <div class="section-bar">
+          <h2 class="section-title">Cảnh báo <span class="muted">· ${unread} chưa xem / ${list.length}</span></h2>
+          <div class="segmented" role="group" aria-label="Phạm vi cảnh báo">
+            <button type="button" class="btn sm ${state.alertScope !== 'all' ? 'selected-ok' : ''}" data-action="alert-scope" data-scope="watch">Watch đang chọn</button>
+            <button type="button" class="btn sm ${state.alertScope === 'all' ? 'selected-ok' : ''}" data-action="alert-scope" data-scope="all">Tất cả watch</button>
+          </div>
+        </div>
+        ${alertsHtml}
+        ${list.length > shown.length ? `<button class="btn" type="button" data-action="alert-more">Xem thêm ${Math.min(ALERT_PAGE, list.length - shown.length)} cảnh báo</button>` : ''}
       `;
+      labelTables(document.getElementById('tab-alerts'));
     }
 
-    async function ackAlert(id) {
+    async function ackAlert(id, btn) {
+      return withBusy('ack:' + id, btn, async () => {
       try {
         await api(`/api/alerts/${encodeURIComponent(id)}/ack`, { method: 'POST' });
         await refreshAll();
@@ -832,22 +789,35 @@
       } catch (err) {
         toast('Lỗi ack alert: ' + err.message);
       }
+      });
+    }
+
+    const STUCK_AFTER_MIN = 120;
+
+    function jobStatusPill(j) {
+      if (j.status === 'done') return '<span class="pill ok">xong</span>';
+      if (j.status === 'failed') return '<span class="pill danger">lỗi</span>';
+      const started = j.started_at ? new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(j.started_at) ? j.started_at : j.started_at + 'Z') : null;
+      const mins = started && !isNaN(started) ? Math.round((Date.now() - started) / 60000) : 0;
+      if (mins > STUCK_AFTER_MIN) return `<span class="pill danger">kẹt? (${Math.round(mins / 60)} giờ)</span>`;
+      return `<span class="pill warn">${esc(j.status || 'đang chạy')}</span>`;
     }
 
     function renderScoutTab() {
       const box = document.getElementById('tab-scout');
       const scoutRows = (state.scoutResults && state.scoutResults.niches) ? `
         <div class="card table-wrap">
+          <h2 class="section-title">Kết quả scout</h2>
           <table>
-            <thead><tr><th>#</th><th>Ngách</th><th>Score</th><th>Apps</th><th>Dissat %</th></tr></thead>
+            <thead><tr><th class="num">#</th><th>Ngách</th><th class="num">Điểm</th><th class="num">Số app</th><th class="num">% bất mãn</th></tr></thead>
             <tbody>
               ${state.scoutResults.niches.map((n, i) => `
                 <tr>
-                  <td>${i + 1}</td>
-                  <td><b>${esc(n.name)}</b> <span style="color:var(--muted);">(${esc(n.slug)})</span></td>
-                  <td><b>${n.score}</b></td>
-                  <td>${n.apps_found}</td>
-                  <td>${n.dissatisfaction_pct}%</td>
+                  <td class="num">${i + 1}</td>
+                  <td><b>${esc(n.name)}</b> <span class="muted">(${esc(n.slug)})</span></td>
+                  <td class="num"><b>${n.score}</b></td>
+                  <td class="num">${n.apps_found}</td>
+                  <td class="num">${n.dissatisfaction_pct}%</td>
                 </tr>
               `).join('')}
             </tbody>
@@ -855,52 +825,58 @@
         </div>
       ` : '';
 
+      const anyError = state.jobs.some(j => j.error);
       const jobRows = state.jobs.map(j => `
         <tr>
           <td><code>${esc(j.job)}</code></td>
-          <td>${esc(j.watch_slug || 'all')}</td>
-          <td><span class="pill ${j.status === 'done' ? 'approve' : (j.status === 'failed' ? 'high' : 'watch')}">${esc(j.status)}</span></td>
-          <td>${esc((j.started_at || '').slice(0, 19).replace('T', ' '))}</td>
-          <td style="color:var(--muted);">${esc(j.error || '')}</td>
+          <td class="nowrap">${esc(j.watch_slug || 'tất cả')}</td>
+          <td>${jobStatusPill(j)}</td>
+          <td class="date">${fmtDateHtml(j.started_at)}</td>
+          ${anyError ? `<td class="muted">${esc(j.error || '')}</td>` : ''}
         </tr>
-      `).join('') || '<tr><td colspan="5" style="color:var(--muted);">Chưa có job run nào.</td></tr>';
+      `).join('') || `<tr><td colspan="${anyError ? 5 : 4}" class="muted">Chưa có job nào. Bấm Chạy Collect hoặc Chạy Analyze trên thanh trên cùng.</td></tr>`;
 
       box.innerHTML = `
-        <div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-          <button class="btn primary" onclick="runScout('blue-ocean')">Chạy Blue-Ocean Micro-Niche Scout</button>
-          <button class="btn" onclick="runScout('broad')">Chạy Broad Top-5 Scout</button>
-          <span style="font-size:12px;color:var(--muted);">Quét nhanh App Store dissatisfaction + Google Trends</span>
+        <div class="card toolbar-card toolbar-start">
+          <button class="btn primary" type="button" data-action="scout" data-mode="blue-ocean">Chạy Blue-Ocean Micro-Niche Scout</button>
+          <button class="btn" type="button" data-action="scout" data-mode="broad">Chạy Broad Top-5 Scout</button>
+          <span class="muted">Quét độ bất mãn trên App Store + Google Trends, khoảng 10–20 giây.</span>
         </div>
         ${scoutRows}
-        <h3 style="margin:18px 0 10px;font-size:14px;">Lịch sử Job Runs</h3>
         <div class="card table-wrap">
+          <h2 class="section-title">Lịch sử job</h2>
           <table>
-            <thead><tr><th>Job</th><th>Watch</th><th>Status</th><th>Started</th><th>Error</th></tr></thead>
+            <thead><tr><th>Job</th><th>Watch</th><th>Trạng thái</th><th>Bắt đầu</th>${anyError ? '<th>Lỗi</th>' : ''}</tr></thead>
             <tbody>${jobRows}</tbody>
           </table>
         </div>
       `;
+      labelTables(document.getElementById('tab-scout'));
     }
 
-    async function runScout(mode) {
+    async function runScout(mode, btn) {
+      return withBusy('scout', btn, async () => {
       toast(`Đang chạy ${mode} scout (~10-20s)...`);
       try {
-        state.scoutResults = await api(`/api/jobs/scout?mode=${encodeURIComponent(mode)}`, { method: 'POST' });
+        state.scoutResults = await api(`/api/jobs/scout?mode=${encodeURIComponent(mode)}`, { method: 'POST', timeoutMs: 120000 });
         renderScoutTab();
         toast('Scout hoàn tất!');
       } catch (err) {
         toast('Lỗi scout: ' + err.message);
       }
+      });
     }
 
-    async function triggerJob(kind) {
+    async function triggerJob(kind, btn) {
       const qs = state.selectedSlug ? `?watch=${encodeURIComponent(state.selectedSlug)}` : '';
+      return withBusy('job:' + kind, btn, async () => {
       try {
         await api(`/api/jobs/${kind}${qs}`, { method: 'POST' });
         toast(`Đã lên lịch job ${kind} (${state.selectedSlug || 'tất cả watch'})`);
       } catch (err) {
         toast(`Lỗi kích hoạt ${kind}: ` + err.message);
       }
+      });
     }
 
     async function triggerCleanup() {
@@ -960,7 +936,8 @@
       }
     }
 
-    async function evaluateExperiment(experimentId) {
+    async function evaluateExperiment(experimentId, btn) {
+      return withBusy('evaluate:' + experimentId, btn, async () => {
       try {
         const res = await api(`/api/governance/experiments/${encodeURIComponent(experimentId)}/evaluate`, {
           method: 'POST',
@@ -970,6 +947,7 @@
       } catch (err) {
         toast('Lỗi đánh giá experiment: ' + err.message);
       }
+      });
     }
 
     async function submitPostmortem() {
@@ -1032,35 +1010,35 @@
         return `
           <tr>
             <td><code>${esc(e.experiment_id)}</code></td>
-            <td><b>${esc(e.app_id)}</b></td>
-            <td>${esc((e.segment || '').toUpperCase())} / ${esc((e.market || '').toUpperCase())}</td>
-            <td>${v}</td>
-            <td>${ctr}</td>
-            <td>${intent}</td>
-            <td>${e.paid_orders || 0}</td>
+            <td class="nowrap"><b>${esc(e.app_id)}</b></td>
+            <td class="nowrap">${esc((e.segment || '').toUpperCase())} / ${esc((e.market || '').toUpperCase())}</td>
+            <td class="num">${v}</td>
+            <td class="num">${ctr}</td>
+            <td class="num">${intent}</td>
+            <td class="num">${e.paid_orders || 0}</td>
             <td><span class="pill ${esc((e.status || '').toLowerCase())}">${esc((e.status || '').toUpperCase())}</span></td>
-            <td style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn sm primary" data-action="evaluate-experiment" data-experiment-id="${esc(e.experiment_id)}">Evaluate</button>
-              <button class="btn sm" data-action="open-postmortem" data-app-id="${esc(e.app_id)}" data-experiment-id="${esc(e.experiment_id)}" data-watch-slug="${esc(e.watch_slug)}" data-cluster-slug="${esc(e.cluster_slug)}">Postmortem</button>
-            </td>
+            <td class="col-actions"><div class="cell-actions">
+              <button class="btn sm primary" data-action="evaluate-experiment" data-experiment-id="${esc(e.experiment_id)}">Đánh giá</button>
+              <button class="btn sm" data-action="open-postmortem" data-app-id="${esc(e.app_id)}" data-experiment-id="${esc(e.experiment_id)}" data-watch-slug="${esc(e.watch_slug)}" data-cluster-slug="${esc(e.cluster_slug)}">Ghi postmortem</button>
+            </div></td>
           </tr>
         `;
-      }).join('') || '<tr><td colspan="9" style="color:var(--muted);">Chưa có 14-day validation experiment nào.</td></tr>';
+      }).join('') || '<tr><td colspan="9" class="muted">Chưa có thí nghiệm nào. Bấm “Tạo thí nghiệm” khi đã có trang kiểm chứng cho một cơ hội.</td></tr>';
 
       const finopsRows = snapshots.map(s => `
         <tr>
           <td><b>${esc(s.app_id)}</b></td>
           <td><span class="pill ${esc((s.status || '').toLowerCase())}">${esc(s.status)}</span></td>
-          <td>${s.paid_orders_count}</td>
-          <td>$${Number(s.net_revenue_usd || 0).toFixed(2)}</td>
-          <td>$${Number(s.ai_cost_usd || 0).toFixed(2)}</td>
-          <td>${Number(s.gross_margin_pct || 0).toFixed(1)}%</td>
-          <td>${Number(s.override_rate_pct || 0).toFixed(1)}%</td>
-          <td>${Number(s.share_rate_pct || 0).toFixed(1)}%</td>
-          <td>${Number(s.tfvc_median_sec || 0).toFixed(1)}s</td>
-          <td>$${Number(s.cpao_usd || 0).toFixed(4)}</td>
+          <td class="num">${s.paid_orders_count}</td>
+          <td class="num">$${Number(s.net_revenue_usd || 0).toFixed(2)}</td>
+          <td class="num">$${Number(s.ai_cost_usd || 0).toFixed(2)}</td>
+          <td class="num">${Number(s.gross_margin_pct || 0).toFixed(1)}%</td>
+          <td class="num">${Number(s.override_rate_pct || 0).toFixed(1)}%</td>
+          <td class="num">${Number(s.share_rate_pct || 0).toFixed(1)}%</td>
+          <td class="num">${Number(s.tfvc_median_sec || 0).toFixed(1)}s</td>
+          <td class="num">$${Number(s.cpao_usd || 0).toFixed(4)}</td>
         </tr>
-      `).join('') || '<tr><td colspan="10" style="color:var(--muted);">Chưa có FinOps snapshot nào.</td></tr>';
+      `).join('') || '<tr><td colspan="10" class="muted">Chưa có snapshot FinOps. Bấm “Đánh giá FinOps” sau khi app có dữ liệu PostHog/Supabase.</td></tr>';
 
       const pmRows = state.postmortems.map(p => `
         <tr>
@@ -1068,55 +1046,54 @@
           <td><span class="pill ${esc((p.outcome || '').toLowerCase())}">${esc((p.outcome || '').toUpperCase())}</span></td>
           <td><code>${esc(p.watch_slug)} / ${esc(p.cluster_slug)}</code></td>
           <td>${esc(p.primary_failure_or_win_reason)}</td>
-          <td style="color:var(--muted);">${esc((p.lessons || []).join(' · '))}</td>
+          <td style="color:var(--ink-muted);">${esc((p.lessons || []).join(' · '))}</td>
         </tr>
-      `).join('') || '<tr><td colspan="5" style="color:var(--muted);">Chưa ghi nhận postmortem nào.</td></tr>';
+      `).join('') || '<tr><td colspan="5" class="muted">Chưa có postmortem. Ghi lại khi chốt Scale / Kill / Pivot cho một app.</td></tr>';
 
       box.innerHTML = `
-        <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <b>Portfolio FinOps &amp; 14-Day Experiments</b>
-            <span class="pill ${finops.configured ? 'approve' : 'watch'}">
-              ${finops.configured ? 'PostHog/Supabase Configured' : 'FinOps Unconfigured (Manual Mode)'}
-            </span>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn sm" onclick="openExperimentModal()">+ New Experiment</button>
-            <button class="btn sm" data-action="open-postmortem">+ Record Postmortem</button>
-            <button class="btn sm primary" onclick="triggerFinopsEvaluate()">Evaluate FinOps</button>
+        <div class="card toolbar-card">
+          <span class="pill ${finops.configured ? 'ok' : 'warn'}">
+            ${finops.configured ? 'Đã kết nối PostHog/Supabase' : 'Chưa kết nối PostHog/Supabase — nhập số liệu thủ công'}
+          </span>
+          <div class="toolbar-actions">
+            <button class="btn sm" onclick="openExperimentModal()">+ Tạo thí nghiệm</button>
+            <button class="btn sm" data-action="open-postmortem">+ Ghi postmortem</button>
+            <button class="btn sm primary" onclick="triggerFinopsEvaluate()">Đánh giá FinOps</button>
           </div>
         </div>
 
-        <h3 style="margin:14px 0 10px;font-size:14px;">Active 14-Day Validation Experiments</h3>
         <div class="card table-wrap">
+          <h2 class="section-title">Thí nghiệm kiểm chứng 14 ngày</h2>
           <table>
             <thead>
-              <tr><th>Experiment</th><th>App ID</th><th>Segment</th><th>Visitors</th><th>CTR</th><th>Intent</th><th>Paid Orders</th><th>Status</th><th>Actions</th></tr>
+              <tr><th>Thí nghiệm</th><th>App</th><th>Phân khúc</th><th class="num" title="Số người truy cập duy nhất">Lượt truy cập</th><th class="num" title="Tỉ lệ bấm nút kêu gọi">Tỉ lệ bấm (CTR)</th><th class="num" title="Tỉ lệ để lại ý định mua / đăng ký">Tỉ lệ ý định</th><th class="num">Đơn trả tiền</th><th>Trạng thái</th><th class="col-actions">Thao tác</th></tr>
             </thead>
             <tbody>${expRows}</tbody>
           </table>
         </div>
 
-        <h3 style="margin:18px 0 10px;font-size:14px;">Latest Portfolio FinOps Health</h3>
         <div class="card table-wrap">
+          <h2 class="section-title">Sức khoẻ FinOps mới nhất</h2>
           <table>
             <thead>
-              <tr><th>App ID</th><th>Status</th><th>Paid Orders</th><th>Net Rev</th><th>AI Cost</th><th>Margin %</th><th>Override %</th><th>Share %</th><th>TFVC</th><th>CPAO</th></tr>
+              <tr><th>App</th><th>Trạng thái</th><th class="num">Đơn</th><th class="num">Doanh thu ròng</th><th class="num">Chi phí AI</th><th class="num">Biên lãi</th><th class="num" title="Tỉ lệ người dùng sửa lại kết quả AI">Tỉ lệ sửa</th><th class="num" title="Tỉ lệ chia sẻ">Tỉ lệ chia sẻ</th><th class="num" title="Time to first value (trung vị, giây)">TFVC</th><th class="num" title="Chi phí AI trên mỗi hành động thành công">CPAO</th></tr>
             </thead>
             <tbody>${finopsRows}</tbody>
           </table>
         </div>
 
-        <h3 style="margin:18px 0 10px;font-size:14px;">Studio Postmortems (Scale / Kill / Pivot)</h3>
         <div class="card table-wrap">
+          <h2 class="section-title">Postmortem (Scale / Kill / Pivot)</h2>
           <table>
             <thead>
-              <tr><th>App ID</th><th>Outcome</th><th>Watch / Cluster</th><th>Primary Reason</th><th>Lessons</th></tr>
+              <tr><th>App</th><th>Kết cục</th><th>Watch / Cụm</th><th>Lý do chính</th><th>Bài học</th></tr>
             </thead>
             <tbody>${pmRows}</tbody>
           </table>
         </div>
       `;
+      labelTables(document.getElementById('tab-portfolio'));
+      document.querySelectorAll('#tab-portfolio table').forEach(t => t.classList.add('stack-md'));
     }
 
     async function createWatch() {
@@ -1152,22 +1129,77 @@
       }
     }
 
-    document.getElementById('tab-portfolio').addEventListener('click', (event) => {
-      const btn = event.target.closest('button[data-action]');
+    // Single delegated handler: dynamic values travel in data-* attributes, never in inline JS.
+    document.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-action]');
       if (!btn) return;
-      if (btn.dataset.action === 'evaluate-experiment') {
-        evaluateExperiment(btn.dataset.experimentId || '');
-      } else if (btn.dataset.action === 'open-postmortem') {
-        openPostmortemModal(
-          btn.dataset.appId || '',
-          btn.dataset.experimentId || '',
-          btn.dataset.watchSlug || '',
-          btn.dataset.clusterSlug || '',
-        );
+      const menu = btn.closest('details.topbar-more');
+      if (menu) menu.open = false;
+      const d = btn.dataset;
+      switch (d.action) {
+        case 'new-watch': openWatchModal(); break;
+        case 'job': triggerJob(d.kind || '', btn); break;
+        case 'refresh': refreshAll(); break;
+        case 'calibrate': runCalibrate(btn); break;
+        case 'cleanup': if (confirm('Xoá vĩnh viễn raw text cũ hơn 180 ngày? Số liệu tổng hợp vẫn giữ.')) triggerCleanup(); break;
+        case 'alert-scope': state.alertScope = d.scope === 'all' ? 'all' : 'watch'; state.alertLimit = 10; renderAlertsTab(); renderKPIs(); break;
+        case 'alert-more': state.alertLimit += 10; renderAlertsTab(); break;
+        case 'review': submitReview(d.cluster || '', d.label || '', btn); break;
+        case 'deep-dive': runDeepDive(d.cluster || '', btn); break;
+        case 'ack-alert': ackAlert(d.alertId || '', btn); break;
+        case 'scout': runScout(d.mode || 'blue-ocean', btn); break;
+        case 'evaluate-experiment': evaluateExperiment(d.experimentId || '', btn); break;
+        case 'open-postmortem':
+          openPostmortemModal(d.appId || '', d.experimentId || '', d.watchSlug || '', d.clusterSlug || '');
+          break;
       }
     });
 
+    document.addEventListener('click', (event) => {
+      const nav = event.target.closest('.nav-item[data-screen]');
+      if (nav) showScreen(nav.dataset.screen);
+    });
+
+    document.getElementById('watch-select').addEventListener('change', (event) => {
+      if (event.target.value) selectWatch(event.target.value);
+    });
+
+    window.addEventListener('hashchange', () => showScreen(location.hash.slice(1)));
+
+    // Screen summaries come from the same guide files the drawer and agents read.
+    async function loadGuideSummaries() {
+      try {
+        const guides = await api('/api/guides');
+        guides.forEach(g => {
+          const el = document.querySelector(`[data-guide-summary="${CSS.escape(g.id)}"]`);
+          if (el) el.textContent = g.summary;
+        });
+      } catch (err) {
+        /* summaries are optional; the screen still works without them */
+      }
+    }
+
+    document.addEventListener('input', (event) => {
+      const key = event.target.dataset && event.target.dataset.noteKey;
+      if (key) state.noteDrafts[key] = event.target.value;
+    });
+
+    // Close the topmost open modal with Esc or a click on its backdrop.
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      const open = document.querySelectorAll('.modal-backdrop.open');
+      if (open.length) open[open.length - 1].classList.remove('open');
+    });
+    document.querySelectorAll('.modal-backdrop').forEach(el => {
+      el.addEventListener('click', (event) => { if (event.target === el) el.classList.remove('open'); });
+    });
+
+    showScreen(location.hash.slice(1));
+    loadGuideSummaries();
     refreshAll();
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.GuideDrawer) GuideDrawer.attach({ getCurrentScreen: () => state.activeTab });
+    });
   </script>
 </body>
 </html>

@@ -17,4 +17,5 @@ COPY mcp_server ./mcp_server
 
 RUN pip install --no-cache-dir tzdata -e .
 
-CMD ["python", "-m", "jobs.scheduler"]
+# Railway injects $PORT; locally (no PORT) this serves on 8000. docker-compose overrides the command per service.
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

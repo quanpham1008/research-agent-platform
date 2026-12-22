@@ -509,6 +509,19 @@ def build_mcp_server(
         """List latest sanitized FinOps health snapshots per app_id (read-only)."""
         return await _service().list_portfolio_health(limit=limit)
 
+    @mcp.tool()
+    async def get_operating_guide(screen: str | None = None) -> dict[str, Any]:
+        """How to operate each dashboard screen: purpose, steps, metric meanings, costs and the API calls to use."""
+        from app.guides import get_guides
+
+        guides = get_guides()
+        if screen is None:
+            return {"guides": [g.summary_dict() for g in sorted(guides.values(), key=lambda g: g.order)]}
+        guide = guides.get(screen)
+        if guide is None:
+            return {"error": f"Unknown screen {screen!r}", "valid_screens": sorted(guides)}
+        return {"id": guide.id, "title": guide.title, "summary": guide.summary, "markdown": guide.markdown}
+
     return mcp
 
 

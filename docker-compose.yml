@@ -1,6 +1,12 @@
 services:
   mongo:
     image: mongo:7
+    # WiredTiger opens one file per collection/index; the default soft limit (1024) made it panic
+    # with "Too many open files" during test runs that create throwaway databases.
+    ulimits:
+      nofile:
+        soft: 64000
+        hard: 64000
     ports:
       - "27017:27017"
     volumes:
