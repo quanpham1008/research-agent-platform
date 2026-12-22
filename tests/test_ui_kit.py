@@ -59,11 +59,29 @@ def test_no_banned_purple_palette():
 def test_design_md_checksums_match():
     recorded = dict(re.findall(r"- `([a-z.-]+)` sha256 `([0-9a-f]{64})`", (ROOT / "DESIGN.md").read_text(encoding="utf-8")))
     actual = {n: hashlib.sha256((KIT / n).read_bytes()).hexdigest() for n in FILES}
-    assert recorded == actual, "ui-kit changed: run `python scripts/ui_kit_checksums.py --write` (research is the source of truth)"
+    assert recorded == actual, "ui-kit changed: edit it in research-agent-platform and run `python scripts/ui_kit_checksums.py --write` there; in other repos run scripts/sync-ui-kit.sh"
 
 
 def test_dashboard_busts_cache_with_kit_checksum():
     html = (ROOT / "app" / "ui_templates" / "dashboard.html").read_text(encoding="utf-8")
     for name in FILES:
         digest = hashlib.sha256((KIT / name).read_bytes()).hexdigest()[:8]
-        assert f"/static/ui-kit/{name}?v={digest}" in html, f"{name}: run `python scripts/ui_kit_checksums.py --write`"
+        assert f"/static/ui-kit/{name}?v={digest}" in html, f"{name}: run `python scripts/ui_kit_checksums.py --cache-bust`"
+
+
+def test_checksum_write_refuses_outside_source_of_truth(tmp_path):
+    import shutil
+    import subprocess
+    import sys
+
+    for rel in ("scripts/ui_kit_checksums.py", "DESIGN.md", *[f"app/static/ui-kit/{n}" for n in FILES]):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / rel, tmp_path / rel)
+    (tmp_path / "app" / "ui_templates").mkdir(parents=True)
+    r = subprocess.run([sys.executable, str(tmp_path / "scripts/ui_kit_checksums.py"), "--write"], capture_output=True, text=True)
+    assert r.returncode != 0 and "sync-ui-kit" in r.stderr
+
+
+def test_cache_busting_is_idempotent():
+    html = (ROOT / "app" / "ui_templates" / "dashboard.html").read_text(encoding="utf-8")
+    assert not re.search(r"\?v=[0-9a-f]+\?v=", html), "duplicated ?v= query on ui-kit links"

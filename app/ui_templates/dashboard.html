@@ -725,7 +725,8 @@
 
     function scopedAlerts() {
       if (state.alertScope === 'all' || !state.selectedSlug) return state.alerts;
-      return state.alerts.filter(a => a.watch_slug === state.selectedSlug);
+      // Alerts with no watch (quota, connector_paused, finops_*) concern every watch, so they always stay in scope.
+      return state.alerts.filter(a => !a.watch_slug || a.watch_slug === state.selectedSlug);
     }
 
     function renderAlertsTab() {

@@ -21,6 +21,17 @@ _HEADING = re.compile(r"^## (.+?)\s*$", re.M)
 _AGENT_LINE = re.compile(r"^- `(GET|POST|PUT|PATCH|DELETE) (/[^`\s]*)`", re.M)
 # html=False: any raw HTML in a guide is escaped, so guides can never inject markup into the dashboard.
 _MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
+# Reports embed scraped third-party text: no images (no remote loads from the operator's browser) and hardened links.
+_MD_UNTRUSTED = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"]).disable("image")
+
+
+def _hardened_link_open(self, tokens, idx, options, env):
+    tokens[idx].attrSet("rel", "noopener noreferrer nofollow")
+    tokens[idx].attrSet("target", "_blank")
+    return self.renderToken(tokens, idx, options, env)
+
+
+_MD_UNTRUSTED.add_render_rule("link_open", _hardened_link_open)
 
 
 class GuideError(ValueError):
@@ -48,6 +59,11 @@ class Guide:
 
 def render_html(markdown: str) -> str:
     return _MD.render(markdown)
+
+
+def render_untrusted_html(markdown: str) -> str:
+    """Render markdown that contains scraped/third-party text (e.g. discovery reports)."""
+    return _MD_UNTRUSTED.render(markdown)
 
 
 def agent_endpoints(markdown: str) -> list[tuple[str, str]]:

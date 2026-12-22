@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from analysis.deep_dive import run_deep_dive
 from app.config.settings import Settings, get_settings
-from app.guides import render_html
+from app.guides import render_untrusted_html
 from collection.watch_service import expand_watch_keywords
 from connectors.registry import build_default_registry
 from persistence.corpus_repository import CorpusRepository, DuplicateWatchError
@@ -147,7 +147,7 @@ async def get_watch_report(
         "opportunity_count": doc.get("opportunity_count", 0),
         "markdown": doc.get("markdown", ""),
         # Same safe renderer as the guides (raw HTML escaped) so the dashboard can show formatted text.
-        "html": render_html(doc.get("markdown", "")),
+        "html": render_untrusted_html(doc.get("markdown") or ""),
     }
 
 

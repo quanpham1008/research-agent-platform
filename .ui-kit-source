@@ -1,0 +1,1 @@
+Marks this repo as the source of truth for app/static/ui-kit (see DESIGN.md). Only here may scripts/ui_kit_checksums.py --write rewrite the checksums.

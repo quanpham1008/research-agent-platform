@@ -37,3 +37,11 @@ def test_report_includes_escaped_html_with_tables():
     assert "<strong>đậm</strong>" in data["html"]
     assert "<table>" in data["html"]
     assert "<script>" not in data["html"]
+
+
+def test_untrusted_report_markdown_drops_images_and_hardens_links():
+    from app.guides import render_untrusted_html
+
+    html = render_untrusted_html("trích dẫn ![](https://attacker.example/t.png) và [bấm](https://phish.example)")
+    assert "<img" not in html
+    assert 'rel="noopener noreferrer nofollow"' in html
