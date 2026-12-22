@@ -4,7 +4,6 @@ import re
 from pathlib import Path
 
 import pytest
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from app.guides import REQUIRED_SECTIONS, GuideError, agent_endpoints, load_guides, parse_guide, render_html
@@ -92,7 +91,8 @@ def _norm(path: str) -> str:
 def test_agent_endpoints_exist_in_app():
     from app.main import app
 
-    routes = {(m, _norm(r.path)) for r in app.routes if isinstance(r, APIRoute) for m in r.methods}
+    # openapi() lists every route regardless of how the FastAPI version nests included routers.
+    routes = {(m.upper(), _norm(path)) for path, ops in app.openapi()["paths"].items() for m in ops}
     missing = [
         f"{gid}: {m} {p}" for gid, g in load_guides().items() for m, p in agent_endpoints(g.markdown) if (m, _norm(p)) not in routes
     ]
