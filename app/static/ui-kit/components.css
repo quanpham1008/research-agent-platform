@@ -132,6 +132,8 @@ pre.md { white-space: pre-wrap; font-family: var(--font-num); font-size: 12.5px;
   table.stack-md td:not([data-label])::before, table.stack-md td[data-label=""]::before { content: none; }
   table.stack-md td.col-actions { position: static; box-shadow: none; justify-content: flex-start; }
   table.stack-md td[colspan] { text-align: left; }
+  table.stack-md td code { white-space: normal; word-break: break-all; }
+  table.stack-md td .date-val, table.stack-md td .ago { display: block; text-align: right; }
 }
 @media (max-width: 860px) {
   .app { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; }
@@ -156,4 +158,6 @@ pre.md { white-space: pre-wrap; font-family: var(--font-num); font-size: 12.5px;
   table.stack-sm td:not([data-label])::before, table.stack-sm td[data-label=""]::before { content: none; }
   table.stack-sm td.col-actions { position: static; box-shadow: none; justify-content: flex-start; }
   table.stack-sm td[colspan] { text-align: left; }
+  table.stack-sm td code { white-space: normal; word-break: break-all; }
+  table.stack-sm td .date-val, table.stack-sm td .ago { display: block; text-align: right; }
 }

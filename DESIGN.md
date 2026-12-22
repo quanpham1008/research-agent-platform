@@ -36,6 +36,6 @@ Not allowed: #6b7472 (4.41 on bg), indigo/violet palettes, purple-blue gradients
 ## ui-kit checksums
 <!-- ui-kit-checksums:start -->
 - `tokens.css` sha256 `36f3ebe2e64bc9c540c590c9d7c04d014bc29fb302524bfb02d05250322d5374`
-- `components.css` sha256 `0d67aa1811a47ef9bcf0c650619faf01ee8a817436dbb090e936736ceda6568c`
+- `components.css` sha256 `5a04e7bf4bbc410d293c283893da9f8ec8fedfb8852258be5801c0d67674495b`
 - `guide-drawer.js` sha256 `407d399144d7aac2b94f5fa374e18c69a56edf86eb58de96958bd0ee5c0defdc`
 <!-- ui-kit-checksums:end -->
