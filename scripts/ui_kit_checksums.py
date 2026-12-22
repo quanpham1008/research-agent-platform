@@ -22,4 +22,11 @@ if __name__ == "__main__":
         text = design.read_text(encoding="utf-8")
         text = re.sub(re.escape(START) + r".*?" + re.escape(END), block(), text, flags=re.S)
         design.write_text(text, encoding="utf-8")
+        # Cache-bust the dashboard's links to the kit so browsers fetch the new files after a deploy.
+        for page in (ROOT / "app" / "ui_templates").glob("*.html"):
+            html = page.read_text(encoding="utf-8")
+            for n in FILES:
+                digest = hashlib.sha256((KIT / n).read_bytes()).hexdigest()[:8]
+                html = re.sub(rf"/static/ui-kit/{re.escape(n)}(\?v=[0-9a-f]+)?", f"/static/ui-kit/{n}?v={digest}", html)
+            page.write_text(html, encoding="utf-8")
     print(block())

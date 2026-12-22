@@ -17,7 +17,7 @@ order: 2
 ## Ý nghĩa số liệu
 
 - **Chế độ trích xuất**: `heuristic_lexicon` là trích xuất tất định theo từ điển; chế độ có LLM chỉ xuất hiện khi bước trích xuất LLM chạy thành công.
-- **Items**: tổng bản ghi trong kho của watch. **Pains**: tín hiệu nỗi đau sau lọc. **Opps**: số cụm cơ hội.
+- **bản ghi**: tổng bản ghi trong kho của watch. **tín hiệu nỗi đau**: sau lọc. **cơ hội**: số cụm cơ hội.
 
 ## Chi phí & rủi ro
 

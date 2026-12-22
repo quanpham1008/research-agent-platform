@@ -60,3 +60,10 @@ def test_design_md_checksums_match():
     recorded = dict(re.findall(r"- `([a-z.-]+)` sha256 `([0-9a-f]{64})`", (ROOT / "DESIGN.md").read_text(encoding="utf-8")))
     actual = {n: hashlib.sha256((KIT / n).read_bytes()).hexdigest() for n in FILES}
     assert recorded == actual, "ui-kit changed: run `python scripts/ui_kit_checksums.py --write` (research is the source of truth)"
+
+
+def test_dashboard_busts_cache_with_kit_checksum():
+    html = (ROOT / "app" / "ui_templates" / "dashboard.html").read_text(encoding="utf-8")
+    for name in FILES:
+        digest = hashlib.sha256((KIT / name).read_bytes()).hexdigest()[:8]
+        assert f"/static/ui-kit/{name}?v={digest}" in html, f"{name}: run `python scripts/ui_kit_checksums.py --write`"

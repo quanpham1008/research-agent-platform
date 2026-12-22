@@ -11,7 +11,7 @@ Mỗi thẻ là một cụm nỗi đau (pain cluster) gom từ review, bình lu�
 ## Quy trình
 
 1. Chọn watch ở ô trên cùng.
-2. Nếu chưa có thẻ nào: bấm **Chạy Collect**, chờ xong rồi bấm **Chạy Analyze**.
+2. Nếu chưa có thẻ nào: bấm **Chạy Collect**, chờ xong rồi bấm **Chạy Analyze** (trên thanh trên cùng; trên điện thoại nằm trong menu **Thao tác**).
 3. Đọc từ trên xuống (đã xếp theo điểm): điểm, nhãn BUILD/REVIEW/SKIP, xu hướng, số tác giả, nền tảng.
 4. Ghi chú lý do vào ô ghi chú, rồi bấm **Approve**, **Watch** hoặc **Reject**.
 5. Cơ hội đáng làm: bấm **Deep-Dive** để có bản phân tích kèm trích dẫn đã kiểm.
@@ -20,7 +20,7 @@ Mỗi thẻ là một cụm nỗi đau (pain cluster) gom từ review, bình lu�
 ## Ý nghĩa số liệu
 
 - **Điểm 0–100**: tổng hợp có trọng số của ODI, WTP (sẵn sàng trả tiền), tần suất, xu hướng, khả thi. Trọng số hiện hành xem ở màn Trọng số.
-- **BUILD**: điểm ≥ 62 và độ tin cậy HIGH hoặc MEDIUM. **REVIEW**: điểm ≥ 45. **SKIP**: còn lại (`analysis/scoring.py`).
+- **BUILD**: điểm ≥ 62 và độ tin cậy HIGH hoặc MEDIUM. **REVIEW**: điểm ≥ 45. **SKIP**: còn lại.
 - **rising / steady / declining / emerging / persistent**: trạng thái xu hướng qua các tuần; `growth` là % thay đổi; `Nw` là số tuần cụm còn xuất hiện.
 - **tác giả / mentions**: số người khác nhau đã nói về nỗi đau / tổng số lần nhắc.
 

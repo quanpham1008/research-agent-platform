@@ -135,3 +135,8 @@ def test_mcp_returns_guide_markdown():
 def test_mcp_unknown_screen_lists_valid():
     out = _mcp_call("get_operating_guide", {"screen": "nope"})
     assert "error" in out and "weights" in out["valid_screens"]
+
+
+def test_guides_do_not_cite_source_file_paths():
+    offenders = {gid: re.findall(r"\b[a-z_]+/[a-z_]+\.py\b", g.markdown) for gid, g in load_guides().items()}
+    assert {k: v for k, v in offenders.items() if v} == {}

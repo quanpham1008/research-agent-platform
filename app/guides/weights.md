@@ -11,13 +11,13 @@ Xem 5 trọng số đang dùng và hiệu chỉnh chúng theo nhãn bạn đã g
 ## Quy trình
 
 1. Gắn nhãn Approve/Reject cho các cơ hội ở màn Cơ hội & Review (cần cả hai loại).
-2. Bấm **Calibrate Weights**.
+2. Bấm **Hiệu chỉnh trọng số** (nút chỉ bật khi đủ mẫu).
 3. Xem phương pháp và số mẫu; nếu vẫn là `default_prior` thì cần thêm nhãn.
 4. Bảo trì: **Dọn raw text > 180 ngày** để xoá văn bản gốc cũ (giữ số liệu tổng hợp).
 
 ## Ý nghĩa số liệu
 
-- Mặc định (`analysis/calibration.py`): ODI 35%, WTP 20%, tần suất 15%, xu hướng 10%, khả thi 20%.
+- Mặc định: ODI 35%, WTP 20%, tần suất 15%, xu hướng 10%, khả thi 20%.
 - **default_prior**: chưa đủ dữ liệu; cần ≥ 6 mẫu quyết định, có cả mẫu tích cực lẫn tiêu cực.
 - **logistic_regression**: đã hiệu chỉnh từ dữ liệu; mỗi trọng số tối thiểu 5%.
 - Mẫu gồm nhãn **Approve** (tích cực), **Reject** (tiêu cực) và postmortem **scale** / **kill**. Nhãn Watch và postmortem pivot không tính.

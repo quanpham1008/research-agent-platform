@@ -20,7 +20,7 @@ _FRONT = re.compile(r"\A---\n(.*?)\n---\n(.*)\Z", re.S)
 _HEADING = re.compile(r"^## (.+?)\s*$", re.M)
 _AGENT_LINE = re.compile(r"^- `(GET|POST|PUT|PATCH|DELETE) (/[^`\s]*)`", re.M)
 # html=False: any raw HTML in a guide is escaped, so guides can never inject markup into the dashboard.
-_MD = MarkdownIt("commonmark", {"html": False})
+_MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
 
 
 class GuideError(ValueError):

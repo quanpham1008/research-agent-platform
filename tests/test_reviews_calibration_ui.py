@@ -82,7 +82,7 @@ def test_ui_routes_serve_dashboard_html():
     r_ui = client.get("/ui")
     assert r_ui.status_code == 200
     assert "Research Agent Platform" in r_ui.text
-    assert "Calibrate Weights" in r_ui.text
+    assert "Hiệu chỉnh trọng số" in r_ui.text
     assert "/api/reviews" in r_ui.text
 
 

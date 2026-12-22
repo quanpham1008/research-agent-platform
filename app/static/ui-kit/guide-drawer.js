@@ -15,7 +15,8 @@
     drawer = el('aside', { class: 'guide-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'guide-title', 'aria-hidden': 'true' });
     const header = el('header');
     title = el('h2', { id: 'guide-title' }, 'Hướng dẫn');
-    const close = el('button', { class: 'btn sm', type: 'button', 'data-guide-close': '' }, 'Đóng (Esc)');
+    const close = el('button', { class: 'btn sm', type: 'button', 'data-guide-close': '' }, 'Đóng');
+    close.append(el('span', { class: 'kbd-hint muted' }, ' (Esc)'));
     header.append(title, close);
     body = el('div', { class: 'guide-body', tabindex: '-1' });
     const footer = el('footer');
@@ -46,6 +47,7 @@
     if (!drawer) build();
     lastFocus = document.activeElement;
     scrim.hidden = false;
+    document.documentElement.classList.add('drawer-open');
     drawer.classList.add('open');
     drawer.setAttribute('aria-hidden', 'false');
     title.textContent = 'Hướng dẫn';
@@ -83,6 +85,7 @@
     drawer.classList.remove('open');
     drawer.setAttribute('aria-hidden', 'true');
     scrim.hidden = true;
+    document.documentElement.classList.remove('drawer-open');
     if (lastFocus && lastFocus.focus) lastFocus.focus();
   }
 

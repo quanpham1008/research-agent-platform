@@ -654,11 +654,11 @@ def test_ui_renders_portfolio_finops_and_experiments_panel_without_regressions()
 
     # Existing HITL assertions preserved
     assert "Research Agent Platform" in html
-    assert "Calibrate Weights" in html
+    assert "Hiệu chỉnh trọng số" in html
     assert "/api/reviews" in html
 
     # New Portfolio FinOps & 14-Day Experiments panel wired
-    assert "Portfolio FinOps &amp; 14-Day Experiments" in html or "Portfolio FinOps & 14-Day Experiments" in html
+    assert 'data-screen="portfolio"' in html and "Thí nghiệm kiểm chứng 14 ngày" in html
     assert "/api/governance/experiments" in html
     assert "/api/governance/postmortems" in html
     assert "/api/governance/finops" in html
