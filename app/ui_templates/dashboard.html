@@ -5,365 +5,116 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Research Agent Platform — Review & Discovery Dashboard</title>
   <link rel="icon" href="data:," />
+  <link rel="icon" href="data:," />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/ui-kit/tokens.css" />
+  <link rel="stylesheet" href="/static/ui-kit/components.css" />
+  <script src="/static/ui-kit/guide-drawer.js" defer></script>
   <style>
-    :root {
-      --bg: #0b0f17;
-      --panel: #121826;
-      --panel-2: #182032;
-      --border: #253048;
-      --text: #e6ecf5;
-      --muted: #8b9bb8;
-      --accent: #3b82f6;
-      --accent-hover: #2563eb;
-      --green: #10b981;
-      --amber: #f59e0b;
-      --red: #ef4444;
-      --purple: #8b5cf6;
-      --radius: 10px;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-    }
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 14px 24px;
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
-      position: sticky;
-      top: 0;
-      z-index: 20;
-    }
-    header h1 {
-      margin: 0;
-      font-size: 17px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      padding: 2px 9px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      color: var(--muted);
-    }
-    .pill.build, .pill.approve, .pill.rising, .pill.persistent, .pill.go, .pill.scale { color: #34d399; border-color: rgba(16,185,129,0.4); background: rgba(16,185,129,0.12); }
-    .pill.review, .pill.watch, .pill.steady, .pill.emerging, .pill.validating, .pill.pivot, .pill.re-architect { color: #fbbf24; border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.12); }
-    .pill.skip, .pill.reject, .pill.spike, .pill.declining, .pill.high, .pill.kill { color: #f87171; border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.12); }
-    .pill.info { color: #60a5fa; border-color: rgba(59,130,246,0.4); background: rgba(59,130,246,0.12); }
-    .layout {
-      display: grid;
-      grid-template-columns: 270px 1fr;
-      min-height: calc(100vh - 57px);
-    }
-    aside {
-      background: var(--panel);
-      border-right: 1px solid var(--border);
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-    main {
-      padding: 20px 24px 48px;
-      max-width: 1280px;
-      width: 100%;
-      min-width: 0;
-    }
-    .cell-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-    .error-banner {
-      display: none;
-      margin-bottom: 14px;
-      padding: 10px 14px;
-      border-radius: 8px;
-      border: 1px solid rgba(239,68,68,0.5);
-      background: rgba(239,68,68,0.12);
-      color: #fca5a5;
-      font-size: 13px;
-    }
-    .section-label {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--muted);
-      margin-bottom: 8px;
-      font-weight: 600;
-    }
-    .watch-item {
-      padding: 10px 12px;
-      border-radius: 8px;
-      border: 1px solid transparent;
-      cursor: pointer;
-      margin-bottom: 6px;
-      background: transparent;
-      color: var(--text);
-      width: 100%;
-      text-align: left;
-      transition: all 0.15s;
-    }
-    .watch-item:hover { background: var(--panel-2); }
-    .watch-item.active {
-      background: rgba(59,130,246,0.14);
-      border-color: rgba(59,130,246,0.45);
-    }
-    .watch-item .slug { font-weight: 600; font-size: 13px; display: block; }
-    .watch-item .meta { font-size: 11px; color: var(--muted); }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      padding: 7px 13px;
-      border-radius: 8px;
-      font-size: 13px;
-      font-weight: 500;
-      border: 1px solid var(--border);
-      background: var(--panel-2);
-      color: var(--text);
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
-    }
-    .btn:hover { background: #212c44; border-color: #3a4c70; }
-    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .btn.primary:hover { background: var(--accent-hover); }
-    .btn.sm { padding: 4px 10px; font-size: 12px; }
-    .btn.approve.selected { background: rgba(16,185,129,0.22); border-color: var(--green); color: #6ee7b7; }
-    .btn.watch.selected { background: rgba(245,158,11,0.22); border-color: var(--amber); color: #fcd34d; }
-    .btn.reject.selected { background: rgba(239,68,68,0.22); border-color: var(--red); color: #fca5a5; }
-    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-      gap: 12px;
-      margin-bottom: 18px;
-    }
-    .kpi {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 14px 16px;
-    }
-    .kpi .label { font-size: 12px; color: var(--muted); }
-    .kpi .value { font-size: 22px; font-weight: 700; margin-top: 4px; }
-    .kpi .sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
-    .tabs {
-      display: flex;
-      gap: 8px;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 18px;
-      flex-wrap: wrap;
-    }
-    .tab {
-      padding: 9px 14px;
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--muted);
-      background: transparent;
-      border: none;
-      border-bottom: 2px solid transparent;
-      cursor: pointer;
-    }
-    .tab.active { color: var(--text); border-bottom-color: var(--accent); }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 16px 18px;
-      margin-bottom: 12px;
-    }
-    .opp-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .opp-title { font-size: 15px; font-weight: 600; margin: 0 0 6px; }
-    .opp-score {
-      font-size: 20px;
-      font-weight: 700;
-      min-width: 72px;
-      text-align: right;
-    }
-    .meta-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-      font-size: 12px;
-      color: var(--muted);
-      margin: 8px 0 12px;
-    }
-    .review-bar {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      flex-wrap: wrap;
-      padding-top: 10px;
-      border-top: 1px solid var(--border);
-    }
-    input[type="text"], textarea, select {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      color: var(--text);
-      border-radius: 7px;
-      padding: 6px 10px;
-      font-size: 13px;
-      font-family: inherit;
-    }
+    /* Page-specific rules only; everything else comes from the ui-kit. */
+    .opp-header { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .opp-title { margin: 0 0 4px; font-size: 16px; }
+    .opp-score { text-align: right; min-width: 80px; font-family: var(--font-num); font-size: 22px; font-weight: 600; }
+    .meta-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--ink-muted); margin: 8px 0 12px; }
+    .meta-row code { font-family: var(--font-num); font-size: 12px; }
+    .review-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--border); }
     .note-input { flex: 1; min-width: 180px; }
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
-    td code { white-space: nowrap; }
-    th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
-    pre.md {
-      white-space: pre-wrap;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12.5px;
-      line-height: 1.6;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 16px;
-      max-height: 70vh;
-      overflow: auto;
-    }
-    .toast {
-      position: fixed;
-      bottom: 20px;
-      right: 20px;
-      background: #1d2940;
-      border: 1px solid var(--accent);
-      color: var(--text);
-      padding: 10px 16px;
-      border-radius: 8px;
-      font-size: 13px;
-      display: none;
-      z-index: 50;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
-    }
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.7);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-      z-index: 40;
-    }
-    .modal-backdrop.open { display: flex; }
-    .modal {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      max-width: 860px;
-      width: 100%;
-      max-height: 88vh;
-      overflow: auto;
-      padding: 20px 22px;
-    }
-    .modal-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 14px;
-    }
-    .form-row { margin-bottom: 12px; display: flex; flex-direction: column; gap: 5px; }
-    .form-row label { font-size: 12px; color: var(--muted); }
-    .actions-stack { display: flex; flex-direction: column; gap: 7px; }
-    @media (max-width: 860px) {
-      .layout { grid-template-columns: 1fr; }
-      aside { border-right: none; border-bottom: 1px solid var(--border); }
-    }
+    .cell-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .weights-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 8px; }
+    /* Map domain status words used by the JS to ui-kit tones (see DESIGN.md "Status semantics"). */
+    .pill.build, .pill.approve, .pill.rising, .pill.persistent, .pill.go, .pill.scale, .pill.done { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+    .pill.review, .pill.watch, .pill.steady, .pill.emerging, .pill.validating, .pill.pivot, .pill.re-architect, .pill.running { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+    .pill.skip, .pill.reject, .pill.spike, .pill.declining, .pill.high, .pill.kill, .pill.failed { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+    .btn.approve.selected { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+    .btn.watch.selected { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+    .btn.reject.selected { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
   </style>
 </head>
 <body>
-  <header>
-    <h1>
-      <span>Research Agent Platform</span>
-      <span class="pill info">HITL Review UI</span>
-    </h1>
-    <div style="display:flex;gap:8px;align-items:center;">
-      <button class="btn sm" onclick="openWatchModal()">+ New Watch</button>
-      <button class="btn sm" onclick="runCalibrate(this)">Calibrate Weights</button>
-      <button class="btn sm primary" onclick="refreshAll()">Refresh</button>
-    </div>
-  </header>
-
-  <div class="layout">
-    <aside>
-      <div>
-        <div class="section-label">Watches</div>
-        <div id="watch-list"><div style="color:var(--muted);font-size:12px;">Đang tải...</div></div>
-      </div>
-      <div>
-        <div class="section-label">Thao tác nhanh</div>
-        <div class="actions-stack">
-          <button class="btn sm" onclick="triggerJob('collect', this)">Chạy Collect (watch này)</button>
-          <button class="btn sm" onclick="triggerJob('analyze', this)">Chạy Analyze (watch này)</button>
-          <button class="btn sm" onclick="triggerCleanup()">Dọn raw text &gt;180 ngày</button>
-        </div>
-      </div>
-      <div>
-        <div class="section-label">Trọng số chấm điểm hiện tại</div>
-        <div id="weights-box" style="font-size:12px;color:var(--muted);">Đang tải...</div>
-      </div>
-    </aside>
-
-    <main>
+  <div class="app">
+    <header class="topbar">
+      <span class="brand">Research Desk</span>
+      <label class="muted" for="watch-select">Watch</label>
+      <select id="watch-select" class="context-select"></select>
+      <button class="btn" type="button" data-action="new-watch">+ Watch</button>
+      <button class="btn" type="button" data-action="job" data-kind="collect">Chạy Collect</button>
+      <button class="btn primary" type="button" data-action="job" data-kind="analyze">Chạy Analyze</button>
+      <button class="btn" type="button" data-action="refresh">Làm mới</button>
+    </header>
+    <nav class="sidenav" aria-label="Màn hình">
+      <div class="nav-label">Màn hình</div>
+      <button class="nav-item" type="button" data-screen="opportunities">Cơ hội &amp; Review</button>
+      <button class="nav-item" type="button" data-screen="report">Báo cáo Discovery</button>
+      <button class="nav-item" type="button" data-screen="alerts">Cảnh báo &amp; Quota</button>
+      <button class="nav-item" type="button" data-screen="scout">Niche Scout &amp; Jobs</button>
+      <button class="nav-item" type="button" data-screen="portfolio">Portfolio FinOps</button>
+      <div class="nav-label">Hệ thống</div>
+      <button class="nav-item" type="button" data-screen="weights">Trọng số chấm điểm</button>
+    </nav>
+    <main class="content">
       <div class="error-banner" id="error-banner" role="alert"></div>
-      <div class="kpi-grid">
-        <div class="kpi">
-          <div class="label">Watches hoạt động</div>
-          <div class="value" id="kpi-watches">0</div>
-          <div class="sub" id="kpi-watch-selected">Chưa chọn watch</div>
-        </div>
-        <div class="kpi">
-          <div class="label">Cơ hội (watch hiện tại)</div>
-          <div class="value" id="kpi-opps">0</div>
-          <div class="sub" id="kpi-builds">0 BUILD</div>
-        </div>
-        <div class="kpi">
-          <div class="label">Đã gắn nhãn HITL</div>
-          <div class="value" id="kpi-reviews">0</div>
-          <div class="sub" id="kpi-cal-method">default_prior</div>
-        </div>
-        <div class="kpi">
-          <div class="label">Cảnh báo chưa đọc</div>
-          <div class="value" id="kpi-alerts">0</div>
-          <div class="sub">Alerts &amp; Quota</div>
-        </div>
-      </div>
 
-      <div class="tabs">
-        <button class="tab active" data-tab="opportunities" onclick="switchTab('opportunities')">Cơ hội &amp; Review (HITL)</button>
-        <button class="tab" data-tab="report" onclick="switchTab('report')">Báo cáo Discovery</button>
-        <button class="tab" data-tab="alerts" onclick="switchTab('alerts')">Cảnh báo &amp; Quota</button>
-        <button class="tab" data-tab="scout" onclick="switchTab('scout')">Niche Scout &amp; Jobs</button>
-        <button class="tab" data-tab="portfolio" onclick="switchTab('portfolio')">Portfolio FinOps &amp; 14-Day Experiments</button>
-      </div>
+      <section class="screen" id="screen-opportunities">
+        <div class="screen-head">
+          <div><h1>Cơ hội &amp; Review</h1><p class="screen-summary" data-guide-summary="opportunities"></p></div>
+          <button class="guide-btn" type="button" data-action="open-guide" data-guide="opportunities">? Hướng dẫn <kbd>?</kbd></button>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi"><div class="label">Watches hoạt động</div><div class="value" id="kpi-watches">0</div><div class="sub" id="kpi-watch-selected">Chưa chọn watch</div></div>
+          <div class="kpi"><div class="label">Cơ hội (watch hiện tại)</div><div class="value" id="kpi-opps">0</div><div class="sub" id="kpi-builds">0 BUILD</div></div>
+          <div class="kpi"><div class="label">Đã gắn nhãn HITL</div><div class="value" id="kpi-reviews">0</div><div class="sub" id="kpi-cal-method">default_prior</div></div>
+          <div class="kpi"><div class="label">Cảnh báo chưa đọc</div><div class="value" id="kpi-alerts">0</div><div class="sub">Xem màn Cảnh báo &amp; Quota</div></div>
+        </div>
+        <div id="tab-opportunities"></div>
+      </section>
 
-      <section id="tab-opportunities"></section>
-      <section id="tab-report" style="display:none;"></section>
-      <section id="tab-alerts" style="display:none;"></section>
-      <section id="tab-scout" style="display:none;"></section>
-      <section id="tab-portfolio" style="display:none;"></section>
+      <section class="screen" id="screen-report" hidden>
+        <div class="screen-head">
+          <div><h1>Báo cáo Discovery</h1><p class="screen-summary" data-guide-summary="report"></p></div>
+          <button class="guide-btn" type="button" data-action="open-guide" data-guide="report">? Hướng dẫn <kbd>?</kbd></button>
+        </div>
+        <div id="tab-report"></div>
+      </section>
+
+      <section class="screen" id="screen-alerts" hidden>
+        <div class="screen-head">
+          <div><h1>Cảnh báo &amp; Quota</h1><p class="screen-summary" data-guide-summary="alerts"></p></div>
+          <button class="guide-btn" type="button" data-action="open-guide" data-guide="alerts">? Hướng dẫn <kbd>?</kbd></button>
+        </div>
+        <div id="tab-alerts"></div>
+      </section>
+
+      <section class="screen" id="screen-scout" hidden>
+        <div class="screen-head">
+          <div><h1>Niche Scout &amp; Jobs</h1><p class="screen-summary" data-guide-summary="scout"></p></div>
+          <button class="guide-btn" type="button" data-action="open-guide" data-guide="scout">? Hướng dẫn <kbd>?</kbd></button>
+        </div>
+        <div id="tab-scout"></div>
+      </section>
+
+      <section class="screen" id="screen-portfolio" hidden>
+        <div class="screen-head">
+          <div><h1>Portfolio FinOps</h1><p class="screen-summary" data-guide-summary="portfolio"></p></div>
+          <button class="guide-btn" type="button" data-action="open-guide" data-guide="portfolio">? Hướng dẫn <kbd>?</kbd></button>
+        </div>
+        <div id="tab-portfolio"></div>
+      </section>
+
+      <section class="screen" id="screen-weights" hidden>
+        <div class="screen-head">
+          <div><h1>Trọng số chấm điểm</h1><p class="screen-summary" data-guide-summary="weights"></p></div>
+          <button class="guide-btn" type="button" data-action="open-guide" data-guide="weights">? Hướng dẫn <kbd>?</kbd></button>
+        </div>
+        <div class="card">
+          <div id="weights-box" class="muted">Đang tải...</div>
+          <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+            <button class="btn primary" type="button" data-action="calibrate">Calibrate Weights</button>
+            <button class="btn" type="button" data-action="cleanup">Dọn raw text &gt; 180 ngày</button>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -607,16 +358,21 @@
       el.style.display = msg ? 'block' : 'none';
     }
 
-    function switchTab(tab) {
-      state.activeTab = tab;
-      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-      ['opportunities', 'report', 'alerts', 'scout', 'portfolio'].forEach(t => {
-        document.getElementById('tab-' + t).style.display = (t === tab) ? 'block' : 'none';
+    const SCREENS = ['opportunities', 'report', 'alerts', 'scout', 'portfolio', 'weights'];
+
+    function showScreen(id) {
+      if (!SCREENS.includes(id)) id = 'opportunities';
+      state.activeTab = id;
+      SCREENS.forEach(t => { document.getElementById('screen-' + t).hidden = (t !== id); });
+      document.querySelectorAll('.nav-item[data-screen]').forEach(b => {
+        if (b.dataset.screen === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
       });
-      if (tab === 'report') loadReport();
-      if (tab === 'alerts') renderAlertsTab();
-      if (tab === 'scout') renderScoutTab();
-      if (tab === 'portfolio') renderPortfolioTab();
+      if (location.hash.slice(1) !== id) history.replaceState(null, '', '#' + id);
+      if (id === 'report') loadReport();
+      if (id === 'alerts') renderAlertsTab();
+      if (id === 'scout') renderScoutTab();
+      if (id === 'portfolio') renderPortfolioTab();
+      if (id === 'weights') renderSidebar();
     }
 
     async function refreshAll() {
@@ -680,15 +436,12 @@
     }
 
     function renderSidebar() {
-      const list = document.getElementById('watch-list');
+      const select = document.getElementById('watch-select');
       if (!state.watches.length) {
-        list.innerHTML = '<div style="color:var(--muted);font-size:12px;">Chưa có watch nào (hoặc không tải được). Bấm "+ New Watch" để tạo.</div>';
+        select.innerHTML = '<option value="" disabled selected>Chưa có watch — bấm + Watch</option>';
       } else {
-        list.innerHTML = state.watches.map(w => `
-          <button class="watch-item ${w.slug === state.selectedSlug ? 'active' : ''}" data-action="select-watch" data-slug="${esc(w.slug)}">
-            <span class="slug">${esc(w.slug)}</span>
-            <span class="meta">${esc((w.markets || []).map(m => m.toUpperCase()).join('/'))} · ${w.active ? 'active' : 'paused'}</span>
-          </button>
+        select.innerHTML = state.watches.map(w => `
+          <option value="${esc(w.slug)}" ${w.slug === state.selectedSlug ? 'selected' : ''}>${esc(w.slug)} — ${esc((w.markets || []).map(m => m.toUpperCase()).join('/'))} · ${w.active ? 'active' : 'paused'}</option>
         `).join('');
       }
 
@@ -698,10 +451,11 @@
       } else {
         const w = cal.weights;
         document.getElementById('weights-box').innerHTML = `
-          <div style="margin-bottom:6px;"><span class="pill info">${esc(cal.method)}</span> (${cal.sample_count} mẫu)</div>
-          <div>ODI: <b>${(w.odi*100).toFixed(1)}%</b> · WTP: <b>${(w.wtp*100).toFixed(1)}%</b></div>
-          <div>Freq: <b>${(w.freq*100).toFixed(1)}%</b> · Trend: <b>${(w.trend*100).toFixed(1)}%</b></div>
-          <div>Feasibility: <b>${(w.feasibility*100).toFixed(1)}%</b></div>
+          <div><span class="pill info">${esc(cal.method)}</span> <span class="muted">· ${cal.sample_count} mẫu</span></div>
+          <div class="weights-grid">
+            ${[['ODI', w.odi], ['WTP', w.wtp], ['Tần suất', w.freq], ['Xu hướng', w.trend], ['Khả thi', w.feasibility]].map(([k, v]) => `
+              <div class="kpi"><div class="label">${k}</div><div class="value">${(v * 100).toFixed(1)}%</div></div>`).join('')}
+          </div>
         `;
       }
     }
@@ -759,10 +513,10 @@
             <div class="opp-header">
               <div>
                 <h3 class="opp-title">${esc(c.title)}</h3>
-                <div style="font-size:13px;color:var(--muted);">${esc(c.description)}</div>
+                <div style="font-size:13px;color:var(--ink-muted);">${esc(c.description)}</div>
               </div>
               <div class="opp-score">
-                <div>${score}<span style="font-size:12px;color:var(--muted);">/100</span></div>
+                <div>${score}<span style="font-size:12px;color:var(--ink-muted);">/100</span></div>
                 <span class="pill ${esc((c.latest_verdict || '').toLowerCase())}">${esc(c.latest_verdict)}</span>
               </div>
             </div>
@@ -884,7 +638,7 @@
               <b>${esc(a.title)}</b>
               ${a.acknowledged ? '<span class="pill">ACK</span>' : ''}
             </div>
-            <div style="font-size:13px;color:var(--muted);">${esc(a.message)}</div>
+            <div style="font-size:13px;color:var(--ink-muted);">${esc(a.message)}</div>
           </div>
           ${!a.acknowledged && a._id ? `<button class="btn sm" data-action="ack-alert" data-alert-id="${esc(a._id)}">Ack</button>` : ''}
         </div>
@@ -898,7 +652,7 @@
           <td>${q.calls}</td>
           <td>${q.exhausted ? '<span class="pill high">EXHAUSTED</span>' : '<span class="pill approve">OK</span>'}</td>
         </tr>
-      `).join('') || '<tr><td colspan="5" style="color:var(--muted);">Chưa ghi nhận tiêu thụ quota kỳ này.</td></tr>';
+      `).join('') || '<tr><td colspan="5" style="color:var(--ink-muted);">Chưa ghi nhận tiêu thụ quota kỳ này.</td></tr>';
 
       box.innerHTML = `
         <h3 style="margin:0 0 10px;font-size:14px;">Cảnh báo gần đây</h3>
@@ -935,7 +689,7 @@
               ${state.scoutResults.niches.map((n, i) => `
                 <tr>
                   <td>${i + 1}</td>
-                  <td><b>${esc(n.name)}</b> <span style="color:var(--muted);">(${esc(n.slug)})</span></td>
+                  <td><b>${esc(n.name)}</b> <span style="color:var(--ink-muted);">(${esc(n.slug)})</span></td>
                   <td><b>${n.score}</b></td>
                   <td>${n.apps_found}</td>
                   <td>${n.dissatisfaction_pct}%</td>
@@ -952,15 +706,15 @@
           <td>${esc(j.watch_slug || 'all')}</td>
           <td><span class="pill ${j.status === 'done' ? 'approve' : (j.status === 'failed' ? 'high' : 'watch')}">${esc(j.status)}</span></td>
           <td>${esc((j.started_at || '').slice(0, 19).replace('T', ' '))}</td>
-          <td style="color:var(--muted);">${esc(j.error || '')}</td>
+          <td style="color:var(--ink-muted);">${esc(j.error || '')}</td>
         </tr>
-      `).join('') || '<tr><td colspan="5" style="color:var(--muted);">Chưa có job run nào.</td></tr>';
+      `).join('') || '<tr><td colspan="5" style="color:var(--ink-muted);">Chưa có job run nào.</td></tr>';
 
       box.innerHTML = `
         <div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
           <button class="btn primary" data-action="scout" data-mode="blue-ocean">Chạy Blue-Ocean Micro-Niche Scout</button>
           <button class="btn" data-action="scout" data-mode="broad">Chạy Broad Top-5 Scout</button>
-          <span style="font-size:12px;color:var(--muted);">Quét nhanh App Store dissatisfaction + Google Trends</span>
+          <span style="font-size:12px;color:var(--ink-muted);">Quét nhanh App Store dissatisfaction + Google Trends</span>
         </div>
         ${scoutRows}
         <h3 style="margin:18px 0 10px;font-size:14px;">Lịch sử Job Runs</h3>
@@ -1142,7 +896,7 @@
             </div></td>
           </tr>
         `;
-      }).join('') || '<tr><td colspan="9" style="color:var(--muted);">Chưa có 14-day validation experiment nào.</td></tr>';
+      }).join('') || '<tr><td colspan="9" style="color:var(--ink-muted);">Chưa có 14-day validation experiment nào.</td></tr>';
 
       const finopsRows = snapshots.map(s => `
         <tr>
@@ -1157,7 +911,7 @@
           <td>${Number(s.tfvc_median_sec || 0).toFixed(1)}s</td>
           <td>$${Number(s.cpao_usd || 0).toFixed(4)}</td>
         </tr>
-      `).join('') || '<tr><td colspan="10" style="color:var(--muted);">Chưa có FinOps snapshot nào.</td></tr>';
+      `).join('') || '<tr><td colspan="10" style="color:var(--ink-muted);">Chưa có FinOps snapshot nào.</td></tr>';
 
       const pmRows = state.postmortems.map(p => `
         <tr>
@@ -1165,9 +919,9 @@
           <td><span class="pill ${esc((p.outcome || '').toLowerCase())}">${esc((p.outcome || '').toUpperCase())}</span></td>
           <td><code>${esc(p.watch_slug)} / ${esc(p.cluster_slug)}</code></td>
           <td>${esc(p.primary_failure_or_win_reason)}</td>
-          <td style="color:var(--muted);">${esc((p.lessons || []).join(' · '))}</td>
+          <td style="color:var(--ink-muted);">${esc((p.lessons || []).join(' · '))}</td>
         </tr>
-      `).join('') || '<tr><td colspan="5" style="color:var(--muted);">Chưa ghi nhận postmortem nào.</td></tr>';
+      `).join('') || '<tr><td colspan="5" style="color:var(--ink-muted);">Chưa ghi nhận postmortem nào.</td></tr>';
 
       box.innerHTML = `
         <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -1255,7 +1009,11 @@
       if (!btn) return;
       const d = btn.dataset;
       switch (d.action) {
-        case 'select-watch': selectWatch(d.slug || ''); break;
+        case 'new-watch': openWatchModal(); break;
+        case 'job': triggerJob(d.kind || '', btn); break;
+        case 'refresh': refreshAll(); break;
+        case 'calibrate': runCalibrate(btn); break;
+        case 'cleanup': triggerCleanup(); break;
         case 'review': submitReview(d.cluster || '', d.label || '', btn); break;
         case 'deep-dive': runDeepDive(d.cluster || '', btn); break;
         case 'ack-alert': ackAlert(d.alertId || '', btn); break;
@@ -1266,6 +1024,30 @@
           break;
       }
     });
+
+    document.addEventListener('click', (event) => {
+      const nav = event.target.closest('.nav-item[data-screen]');
+      if (nav) showScreen(nav.dataset.screen);
+    });
+
+    document.getElementById('watch-select').addEventListener('change', (event) => {
+      if (event.target.value) selectWatch(event.target.value);
+    });
+
+    window.addEventListener('hashchange', () => showScreen(location.hash.slice(1)));
+
+    // Screen summaries come from the same guide files the drawer and agents read.
+    async function loadGuideSummaries() {
+      try {
+        const guides = await api('/api/guides');
+        guides.forEach(g => {
+          const el = document.querySelector(`[data-guide-summary="${CSS.escape(g.id)}"]`);
+          if (el) el.textContent = g.summary;
+        });
+      } catch (err) {
+        /* summaries are optional; the screen still works without them */
+      }
+    }
 
     document.addEventListener('input', (event) => {
       const key = event.target.dataset && event.target.dataset.noteKey;
@@ -1282,7 +1064,12 @@
       el.addEventListener('click', (event) => { if (event.target === el) el.classList.remove('open'); });
     });
 
+    showScreen(location.hash.slice(1));
+    loadGuideSummaries();
     refreshAll();
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.GuideDrawer) GuideDrawer.attach({ getCurrentScreen: () => state.activeTab });
+    });
   </script>
 </body>
 </html>
