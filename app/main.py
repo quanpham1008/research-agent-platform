@@ -5,7 +5,10 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from app.api.governance import router as governance_router
 from app.api.jobs import router as jobs_router
@@ -42,6 +45,7 @@ app.add_middleware(
     team_domain=get_settings().cf_access_team_domain,
     audience=get_settings().cf_access_aud,
 )
+app.mount("/static", StaticFiles(directory=Path(__file__).resolve().parent / "static"), name="static")
 app.include_router(ui_router)
 app.include_router(router)
 app.include_router(watches_router)

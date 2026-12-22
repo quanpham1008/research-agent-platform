@@ -1,0 +1,39 @@
+/* ui-kit tokens — style B "calm light". Source of truth: research-agent-platform. Do not edit copies. */
+:root {
+  --bg: #f7f5f0;
+  --surface: #ffffff;
+  --surface-subtle: #f1eee6;
+  --border: #e2ddd2;
+  --border-strong: #d8d2c4;
+  --ink: #1f2a2b;
+  --ink-muted: #5f6a68;
+  --accent: #1f6f5c;
+  --accent-fg: #ffffff;
+  --accent-ink: #1f6f5c;
+  --accent-soft: #e4efe9;
+  --accent-hover: #185a4a;
+  --ok: #1f6f5c;
+  --ok-soft: #e4efe9;
+  --warn: #8a4f12;
+  --warn-soft: #f6ead9;
+  --danger: #a3352b;
+  --danger-soft: #f8e3e0;
+  --info: #2b5f8a;
+  --info-soft: #e2edf6;
+  --font-ui: "Be Vietnam Pro", -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-num: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-sm: 7px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --shadow-1: 0 1px 2px rgba(31, 42, 43, 0.06);
+  --shadow-drawer: -12px 0 32px rgba(31, 42, 43, 0.12);
+  --nav-width: 232px;
+  --topbar-height: 56px;
+  --drawer-width: 420px;
+}
