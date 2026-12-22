@@ -104,3 +104,5 @@ config/secrets/
 *.temp
 *.bak
 *.backup
+.superpowers/
+docs/ui-review/
