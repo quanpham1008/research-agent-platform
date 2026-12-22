@@ -57,9 +57,21 @@
       const g = await fetchJson(`/api/guides/${encodeURIComponent(id)}`);
       title.textContent = g.title;
       body.innerHTML = g.html; // server-rendered with markdown-it html=False: raw HTML in guides is escaped
+      foldAgentSection();
     } catch (e) {
       showError(e.message);
     }
+  }
+
+  // The "Dành cho agent" section is for automation; fold it so the human reader sees the operating steps first.
+  function foldAgentSection() {
+    const h = [...body.querySelectorAll('h2')].find((x) => x.textContent.trim() === 'Dành cho agent');
+    if (!h) return;
+    const details = el('details', { class: 'agent-section' });
+    details.append(el('summary', {}, 'Dành cho agent (API)'));
+    let n = h.nextSibling;
+    while (n) { const next = n.nextSibling; details.append(n); n = next; }
+    h.replaceWith(details);
   }
 
   async function showIndex() {
