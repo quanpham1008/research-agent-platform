@@ -1,0 +1,8 @@
+# Never upload local secrets or scratch data to Railway
+.env*
+!.env.example
+.venv/
+reports/
+research_notes/
+.pytest_cache/
+__pycache__/
