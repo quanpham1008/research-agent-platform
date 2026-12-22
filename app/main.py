@@ -14,6 +14,7 @@ from app.api.routes import router
 from app.api.ui import router as ui_router
 from app.api.watches import router as watches_router
 from app.config.settings import get_settings
+from app.security.cf_access import CloudflareAccessMiddleware
 from persistence.mongo import close_client, ensure_indexes, get_db
 
 logging.basicConfig(
@@ -36,6 +37,11 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Research Agent Platform", lifespan=lifespan)
+app.add_middleware(
+    CloudflareAccessMiddleware,
+    team_domain=get_settings().cf_access_team_domain,
+    audience=get_settings().cf_access_aud,
+)
 app.include_router(ui_router)
 app.include_router(router)
 app.include_router(watches_router)
