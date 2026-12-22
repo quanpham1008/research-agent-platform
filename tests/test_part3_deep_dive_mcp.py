@@ -376,4 +376,5 @@ async def test_mcp_server_read_only_service_and_tool_registration():
         "export_viral_hook_bank",
         "export_seo_brief",
         "list_portfolio_health",
+        "get_operating_guide",
     }

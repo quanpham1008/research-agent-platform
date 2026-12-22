@@ -101,3 +101,37 @@ def test_agent_endpoints_exist_in_app():
 
 def test_all_research_screens_have_guides():
     assert set(load_guides()) == {"opportunities", "report", "alerts", "scout", "portfolio", "weights"}
+
+
+def _mcp_call(name, args):
+    import asyncio
+    import json
+
+    from mcp_server.server import build_mcp_server
+
+    server = build_mcp_server(db=object(), settings=None)
+    result = asyncio.run(server.call_tool(name, args))
+    # FastMCP returns a dict, a content list, or (content, structured) depending on version.
+    if isinstance(result, tuple):
+        content, structured = result
+        if isinstance(structured, dict):
+            return structured.get("result", structured)
+        result = content
+    if isinstance(result, dict):
+        return result.get("result", result)
+    return json.loads(result[0].text)
+
+
+def test_mcp_lists_guides():
+    out = _mcp_call("get_operating_guide", {})
+    assert {g["id"] for g in out["guides"]} == set(load_guides())
+
+
+def test_mcp_returns_guide_markdown():
+    out = _mcp_call("get_operating_guide", {"screen": "weights"})
+    assert out["id"] == "weights" and "## Quy trình" in out["markdown"]
+
+
+def test_mcp_unknown_screen_lists_valid():
+    out = _mcp_call("get_operating_guide", {"screen": "nope"})
+    assert "error" in out and "weights" in out["valid_screens"]
