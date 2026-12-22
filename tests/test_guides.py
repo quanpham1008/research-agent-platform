@@ -40,6 +40,11 @@ def test_rejects_malformed_guides(text):
         parse_guide(text, "demo.md")
 
 
+def test_invalid_yaml_names_the_file():
+    with pytest.raises(GuideError, match="demo.md"):
+        parse_guide(doc(front="id: demo\ntitle: Demo\nsummary: bad: colon\norder: 1"), "demo.md")
+
+
 def test_id_must_match_file_name(tmp_path):
     (tmp_path / "other.md").write_text(doc(), encoding="utf-8")
     with pytest.raises(GuideError, match="other.md"):
@@ -92,3 +97,7 @@ def test_agent_endpoints_exist_in_app():
         f"{gid}: {m} {p}" for gid, g in load_guides().items() for m, p in agent_endpoints(g.markdown) if (m, _norm(p)) not in routes
     ]
     assert missing == []
+
+
+def test_all_research_screens_have_guides():
+    assert set(load_guides()) == {"opportunities", "report", "alerts", "scout", "portfolio", "weights"}

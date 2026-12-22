@@ -59,7 +59,12 @@ def parse_guide(text: str, source: str) -> Guide:
     m = _FRONT.match(text.replace("\r\n", "\n"))
     if not m:
         raise GuideError(f"{source}: missing YAML front matter (--- ... ---)")
-    meta = yaml.safe_load(m.group(1)) or {}
+    try:
+        meta = yaml.safe_load(m.group(1)) or {}
+    except yaml.YAMLError as e:
+        raise GuideError(f"{source}: invalid YAML front matter (quote values that contain ': '): {e}") from e
+    if not isinstance(meta, dict):
+        raise GuideError(f"{source}: front matter must be a mapping")
     missing = [f for f in REQUIRED_FIELDS if f not in meta]
     if missing:
         raise GuideError(f"{source}: missing front matter fields {missing}")
