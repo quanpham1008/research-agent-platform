@@ -41,7 +41,6 @@ async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
 
     await db.raw_sources.create_index("content_hash")
     await db.raw_sources.create_index([("run_id", 1), ("url", 1)])
-    await db.pain_points.create_index("run_id")
     await db.opportunities.create_index([("run_id", 1), ("scores.total", -1)])
 
     await ensure_corpus_indexes(db)
@@ -66,9 +65,11 @@ async def ensure_corpus_indexes(db: AsyncIOMotorDatabase) -> None:
     await db.cursors.create_index(
         [("watch_id", 1), ("connector", 1), ("query_key", 1)], unique=True
     )
+    await db.cursors.create_index("paused_until")
     await db.quota_usage.create_index(
         [("connector", 1), ("period", 1)], unique=True
     )
+    await db.quota_usage.create_index("period")
     await db.job_runs.create_index([("started_at", -1)])
 
     # Part 2-4 collections
@@ -88,6 +89,11 @@ async def ensure_corpus_indexes(db: AsyncIOMotorDatabase) -> None:
     await db.cluster_metrics.create_index([("watch_slug", 1), ("week", -1)])
 
     await db.discovery_reports.create_index([("watch_slug", 1), ("generated_at", -1)])
+    await db.deep_dives.create_index(
+        [("watch_slug", 1), ("cluster_slug", 1), ("generated_at", -1)]
+    )
+    await db.validation_cache.create_index("cache_key", unique=True)
+    await db.validation_cache.create_index("expires_at", expireAfterSeconds=0)
 
     await db.alerts.create_index("alert_key", unique=True)
     await db.alerts.create_index([("created_at", -1)])

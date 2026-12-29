@@ -22,6 +22,7 @@ dependencies = [
     "google-play-scraper>=1.2.7",
     "feedparser>=6.0.11",
     "apscheduler>=3.10.4,<4.0.0",
+    "mcp>=1.19.0,<2",
 ]
 
 [project.optional-dependencies]

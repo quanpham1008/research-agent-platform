@@ -149,9 +149,26 @@ class GovernanceRepository:
         self, *, limit: int = 20
     ) -> list[FinopsSnapshotDoc]:
         """Return strictly the latest FinOps snapshot per app_id, newest first."""
+        coll = self.db.finops_snapshots
+        if hasattr(coll, "aggregate"):
+            pipeline: list[dict[str, Any]] = [
+                {"$sort": {"evaluated_at": -1}},
+                {"$group": {"_id": "$app_id", "doc": {"$first": "$$ROOT"}}},
+                {"$replaceRoot": {"newRoot": "$doc"}},
+                {"$sort": {"evaluated_at": -1}},
+                {"$limit": limit},
+            ]
+            out: list[FinopsSnapshotDoc] = []
+            async for raw in coll.aggregate(pipeline):
+                if not raw.get("app_id"):
+                    continue
+                raw["_id"] = str(raw["_id"])
+                out.append(FinopsSnapshotDoc.model_validate(raw))
+            return out
+
         seen_apps: set[str] = set()
-        out: list[FinopsSnapshotDoc] = []
-        cursor = self.db.finops_snapshots.find({}).sort("evaluated_at", -1)
+        out = []
+        cursor = coll.find({}).sort("evaluated_at", -1)
         async for raw in cursor:
             app_id = raw.get("app_id")
             if not app_id or app_id in seen_apps:
