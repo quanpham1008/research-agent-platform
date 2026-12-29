@@ -28,3 +28,14 @@ def test_single_watch_selector_and_no_legacy_sidebar():
 
 def test_no_inline_handlers_with_interpolation():
     assert not re.search(r'onclick="[^"]*\$\{', HTML)
+
+
+def test_no_inline_onclick_anywhere():
+    assert not re.search(r"\bonclick\s*=", HTML, re.IGNORECASE)
+
+
+def test_three_stage_nav_and_accessible_modals():
+    assert "Khám phá" in HTML and "Phân tích" in HTML and "Kiểm chứng" in HTML
+    assert 'type="module"' in HTML and "/static/dashboard/main.js" in HTML
+    assert HTML.count('role="dialog"') >= 5
+    assert HTML.count('aria-modal="true"') >= 5

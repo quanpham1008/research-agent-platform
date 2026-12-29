@@ -652,16 +652,25 @@ def test_ui_renders_portfolio_finops_and_experiments_panel_without_regressions()
     assert resp.status_code == 200
     html = resp.text
 
-    # Existing HITL assertions preserved
+    # Existing HITL shell assertions preserved
     assert "Research Agent Platform" in html
     assert "Hiệu chỉnh trọng số" in html
-    assert "/api/reviews" in html
+    assert 'data-screen="portfolio"' in html
+    assert 'id="screen-portfolio"' in html
+    assert "/static/dashboard/main.js" in html
 
-    # New Portfolio FinOps & 14-Day Experiments panel wired
-    assert 'data-screen="portfolio"' in html and "Thí nghiệm kiểm chứng 14 ngày" in html
-    assert "/api/governance/experiments" in html
-    assert "/api/governance/postmortems" in html
-    assert "/api/governance/finops" in html
+    # Served ES modules carry API wiring for reviews and Studio Governance
+    opps_js = client.get("/static/dashboard/screens/opportunities.js")
+    portfolio_js = client.get("/static/dashboard/screens/portfolio.js")
+    modals_js = client.get("/static/dashboard/modals.js")
+    assert opps_js.status_code == 200 and "/api/reviews" in opps_js.text
+    assert portfolio_js.status_code == 200
+    assert "Thí nghiệm kiểm chứng 14 ngày" in portfolio_js.text
+    assert "/api/governance/experiments" in portfolio_js.text
+    assert "/api/governance/postmortems" in portfolio_js.text
+    assert "/api/governance/finops" in portfolio_js.text
+    assert modals_js.status_code == 200
+    assert "/api/governance/finops/evaluate" in modals_js.text
 
 
 # ---------------------------------------------------------------------------
@@ -1143,11 +1152,15 @@ def test_ui_portfolio_uses_safe_data_attributes_without_inline_onclick_xss():
     resp = client.get("/ui")
     assert resp.status_code == 200
     html = resp.text
+    assert "onclick=" not in html.lower()
 
-    assert 'onclick="evaluateExperiment(' not in html
-    assert 'onclick="openPostmortemModal(' not in html
-    assert "data-experiment-id" in html
-    assert 'data-action="evaluate-experiment"' in html
-    assert 'data-action="open-postmortem"' in html
-    assert "addEventListener('click'" in html
+    portfolio_js = client.get("/static/dashboard/screens/portfolio.js").text
+    main_js = client.get("/static/dashboard/main.js").text
+
+    assert 'onclick="evaluateExperiment(' not in portfolio_js
+    assert 'onclick="openPostmortemModal(' not in portfolio_js
+    assert "data-experiment-id" in portfolio_js
+    assert 'data-action="evaluate-experiment"' in portfolio_js
+    assert 'data-action="open-postmortem"' in portfolio_js
+    assert "addEventListener('click'" in main_js
 

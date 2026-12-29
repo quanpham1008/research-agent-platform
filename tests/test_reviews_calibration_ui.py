@@ -83,7 +83,12 @@ def test_ui_routes_serve_dashboard_html():
     assert r_ui.status_code == 200
     assert "Research Agent Platform" in r_ui.text
     assert "Hiệu chỉnh trọng số" in r_ui.text
-    assert "/api/reviews" in r_ui.text
+    assert "/static/dashboard/main.js" in r_ui.text
+
+    r_opps = client.get("/static/dashboard/screens/opportunities.js")
+    r_weights = client.get("/static/dashboard/screens/weights.js")
+    assert r_opps.status_code == 200 and "/api/reviews" in r_opps.text
+    assert r_weights.status_code == 200 and "/api/reviews/calibrate" in r_weights.text
 
 
 async def test_reviews_api_and_calibration_roundtrip_with_real_mongo():
