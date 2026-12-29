@@ -126,6 +126,57 @@ async def _scheduled_finops_check() -> None:
             logger.info("Scheduled FinOps check dispatched %d alerts", len(alerts))
 
 
+async def _scheduled_finops_anomaly_check() -> None:
+    """15-minute PostHog AI burn anomaly circuit breaker; skips cleanly when unconfigured."""
+    settings = get_settings()
+    ph_client = PostHogFinopsClient(
+        host=settings.posthog_host,
+        project_id=settings.posthog_project_id,
+        api_key=settings.posthog_personal_api_key,
+    )
+    if not ph_client.configured:
+        logger.info("Scheduled FinOps 15m anomaly check skipped: PostHog is unconfigured")
+        return
+
+    db = get_db(settings)
+    await ensure_indexes(db)
+    gov_repo = GovernanceRepository(db)
+    now = utcnow()
+
+    exps_all = await gov_repo.list_experiments(limit=200)
+    snaps_all = await gov_repo.list_latest_finops_snapshots(limit=200)
+    target_app_ids: list[str] = []
+    seen_ids: set[str] = set()
+    for item_id in [e.app_id for e in exps_all] + [s.app_id for s in snaps_all]:
+        if item_id and item_id not in seen_ids:
+            seen_ids.add(item_id)
+            target_app_ids.append(item_id)
+
+    anomalies: list[dict[str, object]] = []
+    for app_id in target_app_ids:
+        try:
+            anom = await ph_client.fetch_15m_anomalies(
+                app_id,
+                user_threshold_usd=settings.finops_anomaly_user_usd_15m,
+                app_threshold_usd=settings.finops_anomaly_app_usd_1h,
+            )
+            if anom.get("status") != "error" and anom.get("breached"):
+                anomalies.append(anom)
+        except Exception as exc:
+            logger.warning(
+                "Scheduled 15m anomaly check failed for app_id=%s (%s)",
+                app_id,
+                type(exc).__name__,
+            )
+
+    if anomalies:
+        alerts = await evaluate_and_dispatch_finops_alerts(
+            settings, db, [], anomalies, now=now
+        )
+        if alerts:
+            logger.info("Scheduled 15m anomaly check dispatched %d alert(s)", len(alerts))
+
+
 async def _scheduled_weekly_studio_digest() -> None:
     """Sunday 08:00 Asia/Ho_Chi_Minh studio portfolio FinOps digest."""
     settings = get_settings()
@@ -168,6 +219,13 @@ def build_scheduler(settings: Settings) -> AsyncIOScheduler:
         _scheduled_finops_check,
         trigger=CronTrigger(minute=15, timezone=SCHEDULER_TIMEZONE),
         id="finops_hourly",
+        replace_existing=True,
+        max_instances=1,
+    )
+    scheduler.add_job(
+        _scheduled_finops_anomaly_check,
+        trigger=CronTrigger(minute="*/15", timezone=SCHEDULER_TIMEZONE),
+        id="finops_anomaly_15m",
         replace_existing=True,
         max_instances=1,
     )

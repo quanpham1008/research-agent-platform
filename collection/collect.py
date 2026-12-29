@@ -173,7 +173,11 @@ async def _run_connector_queries(
             connector.name,
             pq.query_key,
             since=res.newest_seen or query.since,
-            page_token=res.next_page_token,
+            page_token=(
+                res.next_page_token
+                if getattr(connector, "persist_page_token", False)
+                else None
+            ),
             seen_ids=new_seen,
             now=now_fn(),
         )

@@ -114,6 +114,7 @@ class Connector(ABC):
     tos_risk: TosRisk
     quota: QuotaSpec
     min_delay_seconds: float = 0.0
+    persist_page_token: bool = False
 
     def is_configured(self, settings: Settings) -> bool:
         return not self.quota.requires_key

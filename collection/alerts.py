@@ -96,9 +96,13 @@ async def evaluate_and_dispatch_alerts(
     candidates: list[AlertDoc] = []
 
     # 1. Watch opportunities & rising clusters
-    watches = (
-        [w] if watch_slug and (w := await repo.get_watch_by_slug(watch_slug)) else await repo.list_watches(active_only=True)
-    )
+    if watch_slug is not None:
+        w = await repo.get_watch_by_slug(watch_slug)
+        watches = [w] if w is not None else []
+        if not watches:
+            return []
+    else:
+        watches = await repo.list_watches(active_only=True)
     for watch in watches:
         clusters = await repo.list_persistent_clusters(watch.slug, limit=25)
         for cl in clusters:

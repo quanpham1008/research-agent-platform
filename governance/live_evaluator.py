@@ -141,6 +141,19 @@ async def evaluate_live_apps_finops(
                 elapsed_days_utc(exp.started_at, ts) if exp else 0
             )
 
+            if (
+                sb_client.configured
+                and days_live >= 30
+                and window_days < 30
+                and int(sb_rev.get("paid_orders_count", 0)) == 0
+            ):
+                sb_30d = await sb_client.fetch_revenue_summary(app_id, window_days=30)
+                if (
+                    sb_30d.get("status") != "error"
+                    and int(sb_30d.get("paid_orders_count", 0)) > 0
+                ):
+                    sb_rev = sb_30d
+
             finops_in = AppFinopsInput(
                 app_id=app_id,
                 paid_orders_count=int(sb_rev.get("paid_orders_count", 0)),

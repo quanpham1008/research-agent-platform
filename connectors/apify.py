@@ -133,7 +133,8 @@ class ApifyConnector(Connector):
                 continue
             item_url = str(row.get("url") or row.get("postUrl") or row.get("link") or "")
             raw_id = str(row.get("id") or row.get("postId") or item_url or f"{actor_id}:{idx}")
-            if raw_id in seen_set:
+            item_id = f"{actor_id}:{raw_id}"
+            if item_id in seen_set or raw_id in seen_set:
                 continue
             text = str(
                 row.get("text")
@@ -154,7 +155,7 @@ class ApifyConnector(Connector):
             items.append(
                 ItemDraft(
                     platform=self.name,
-                    platform_item_id=f"{actor_id}:{raw_id}",
+                    platform_item_id=item_id,
                     kind="post",
                     url=item_url or f"https://apify.com/{actor_id}/{raw_id}",
                     title=title,

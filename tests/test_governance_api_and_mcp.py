@@ -682,6 +682,7 @@ def test_scheduler_registers_finops_hourly_and_weekly_digest():
         "collect",
         "analyze",
         "finops_hourly",
+        "finops_anomaly_15m",
         "studio_weekly_digest",
     }
     for job in jobs.values():
