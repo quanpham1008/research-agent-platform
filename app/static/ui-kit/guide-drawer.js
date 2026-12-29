@@ -44,6 +44,7 @@
   }
 
   async function open(id) {
+    document.dispatchEvent(new CustomEvent('guide-drawer:open'));
     if (!drawer) build();
     lastFocus = document.activeElement;
     scrim.hidden = false;
