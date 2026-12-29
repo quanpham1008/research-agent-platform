@@ -645,3 +645,465 @@ async def test_concurrent_trigger_collect_prevents_toctou_race(monkeypatch):
         assert _INFLIGHT_JOBS == {}
     finally:
         _INFLIGHT_JOBS.clear()
+
+
+def test_bootstrap_empty_db_returns_valid_payload():
+    from fastapi.testclient import TestClient
+
+    from app.api.ui import get_ui_db, get_ui_settings
+    from app.config.settings import Settings
+    from app.main import app
+
+    class _EmptyColl:
+        def find(self, *a, **kw):
+            class _C:
+                def sort(self, *a, **kw):
+                    return self
+
+                def limit(self, *a, **kw):
+                    return self
+
+                def __aiter__(self):
+                    return self
+
+                async def __anext__(self):
+                    raise StopAsyncIteration
+
+            return _C()
+
+        async def find_one(self, *a, **kw):
+            return None
+
+    fake_db = type(
+        "DB",
+        (),
+        {
+            "watches": _EmptyColl(),
+            "pain_clusters": _EmptyColl(),
+            "discovery_reports": _EmptyColl(),
+            "scoring_calibrations": _EmptyColl(),
+            "opportunity_reviews": _EmptyColl(),
+            "studio_postmortems": _EmptyColl(),
+            "alerts": _EmptyColl(),
+            "job_runs": _EmptyColl(),
+        },
+    )()
+    app.dependency_overrides[get_ui_db] = lambda: fake_db
+    app.dependency_overrides[get_ui_settings] = lambda: Settings(_env_file=None)
+    try:
+        client = TestClient(app)
+        resp = client.get("/api/dashboard/bootstrap")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["watches"] == []
+        assert data["calibration"]["method"] == "default_prior"
+        assert data["calibration"]["sample_count"] == 0
+        assert data["calibration_readiness"]["ready"] is False
+        assert data["calibration_readiness"]["min_required"] == 6
+        assert data["alerts_summary"] == {
+            "unacknowledged_total": 0,
+            "unacknowledged_by_watch": {},
+            "unacknowledged_global": 0,
+        }
+        assert data["running_jobs"] == []
+        assert data["finops_status"] == {
+            "configured": False,
+            "posthog_configured": False,
+            "supabase_configured": False,
+        }
+        assert data["retention_days"] == 180
+        assert "app_store" in data["available_sources"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_bootstrap_computes_live_calibration_readiness_and_watch_summaries():
+    from fastapi.testclient import TestClient
+
+    from app.api.ui import get_ui_db, get_ui_settings
+    from app.config.settings import Settings
+    from app.main import app
+    from persistence.models.corpus import (
+        AlertDoc,
+        OpportunityReviewDoc,
+        PersistentClusterDoc,
+        WatchDoc,
+    )
+    from persistence.models.studio_governance import StudioPostmortemDoc
+
+    now = datetime(2026, 12, 29, 8, 0, tzinfo=timezone.utc)
+
+    class _ListColl:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def find(self, flt=None):
+            flt = flt or {}
+            matched = []
+            for r in self.rows:
+                ok = True
+                for k, v in flt.items():
+                    if r.get(k) != v:
+                        ok = False
+                if ok:
+                    matched.append(dict(r))
+
+            class _C:
+                def __init__(self, items):
+                    self._items = items
+
+                def sort(self, *a, **kw):
+                    return self
+
+                def limit(self, n):
+                    self._items = self._items[:n]
+                    return self
+
+                def __aiter__(self):
+                    self._it = iter(self._items)
+                    return self
+
+                async def __anext__(self):
+                    try:
+                        return next(self._it)
+                    except StopIteration as exc:
+                        raise StopAsyncIteration from exc
+
+            return _C(matched)
+
+        async def find_one(self, *a, **kw):
+            return dict(self.rows[0]) if self.rows else None
+
+    reviews = [
+        OpportunityReviewDoc(
+            id=f"r{i}", watch_slug="finance", cluster_slug=f"c{i}", label="approve"
+        ).model_dump(by_alias=True)
+        for i in range(4)
+    ] + [
+        OpportunityReviewDoc(
+            id=f"rj{i}", watch_slug="finance", cluster_slug=f"x{i}", label="reject"
+        ).model_dump(by_alias=True)
+        for i in range(2)
+    ]
+    postmortems = [
+        StudioPostmortemDoc(
+            id="pm1",
+            app_id="so-chi",
+            watch_slug="finance",
+            cluster_slug="c0",
+            outcome="scale",
+            primary_failure_or_win_reason="Good retention",
+        ).model_dump(by_alias=True)
+    ]
+    clusters = [
+        PersistentClusterDoc(
+            id="cl1",
+            watch_slug="finance",
+            cluster_slug="c0",
+            title="Sync",
+            latest_score=78.0,
+            latest_verdict="BUILD",
+        ).model_dump(by_alias=True),
+        PersistentClusterDoc(
+            id="cl2",
+            watch_slug="finance",
+            cluster_slug="c1",
+            title="Ads",
+            latest_score=55.0,
+            latest_verdict="REVIEW",
+        ).model_dump(by_alias=True),
+    ]
+    alerts = [
+        AlertDoc(
+            id="a1",
+            alert_key="k1",
+            kind="opportunity_build",
+            watch_slug="finance",
+            title="T",
+            message="M",
+            acknowledged=False,
+        ).model_dump(by_alias=True),
+        AlertDoc(
+            id="a2",
+            alert_key="k2",
+            kind="quota_warning",
+            watch_slug=None,
+            title="Q",
+            message="M",
+            acknowledged=False,
+        ).model_dump(by_alias=True),
+    ]
+    fake_db = type(
+        "DB",
+        (),
+        {
+            "watches": _ListColl(
+                [WatchDoc(id="w1", slug="finance", name="Finance", markets=["vn"]).model_dump(by_alias=True)]
+            ),
+            "pain_clusters": _ListColl(clusters),
+            "discovery_reports": _ListColl(
+                [{"_id": "rep1", "watch_slug": "finance", "generated_at": now}]
+            ),
+            "scoring_calibrations": _ListColl([]),
+            "opportunity_reviews": _ListColl(reviews),
+            "studio_postmortems": _ListColl(postmortems),
+            "alerts": _ListColl(alerts),
+            "job_runs": _ListColl([]),
+        },
+    )()
+
+    app.dependency_overrides[get_ui_db] = lambda: fake_db
+    app.dependency_overrides[get_ui_settings] = lambda: Settings(
+        _env_file=None, RAW_TEXT_RETENTION_DAYS=90
+    )
+    try:
+        client = TestClient(app)
+        resp = client.get("/api/dashboard/bootstrap")
+        assert resp.status_code == 200
+        data = resp.json()
+        # Even with 0 saved calibrations, live reviews (4 approve + 2 reject + 1 scale) unlock Calibrate!
+        cr = data["calibration_readiness"]
+        assert cr["ready"] is True
+        assert cr["review_approve"] == 4
+        assert cr["review_reject"] == 2
+        assert cr["postmortem_scale"] == 1
+        assert cr["postmortem_kill"] == 0
+        assert cr["positive_count"] == 5
+        assert cr["negative_count"] == 2
+        assert cr["total_decisive"] == 7
+        assert cr["min_required"] == 6
+
+        w = data["watches"][0]
+        assert w["opportunity_count"] == 2
+        assert w["build_count"] == 1
+        assert w["has_report"] is True
+        assert w["last_report_at"] == now.isoformat()
+
+        assert data["alerts_summary"]["unacknowledged_total"] == 2
+        assert data["alerts_summary"]["unacknowledged_by_watch"] == {"finance": 1}
+        assert data["alerts_summary"]["unacknowledged_global"] == 1
+        assert data["retention_days"] == 90
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_bootstrap_uses_aggregation_merges_inflight_jobs_and_finops_status():
+    from fastapi.testclient import TestClient
+
+    from app.api.jobs import _INFLIGHT_JOBS
+    from app.api.ui import get_ui_db, get_ui_settings
+    from app.config.settings import Settings
+    from app.main import app
+    from persistence.models.corpus import JobRunDoc, ScoringCalibrationDoc, WatchDoc
+
+    now = datetime.now(timezone.utc)
+    captured_pipelines: dict[str, list[dict[str, Any]]] = {}
+
+    class _Cursor:
+        def __init__(self, rows: list[dict[str, Any]]) -> None:
+            self._rows = list(rows)
+
+        def sort(self, *a, **kw):
+            return self
+
+        def limit(self, n):
+            self._rows = self._rows[:n]
+            return self
+
+        def __aiter__(self):
+            self._it = iter(self._rows)
+            return self
+
+        async def __anext__(self):
+            try:
+                return next(self._it)
+            except StopIteration as exc:
+                raise StopAsyncIteration from exc
+
+    class _AggColl:
+        def __init__(self, name: str, rows: list[dict[str, Any]]) -> None:
+            self._name = name
+            self._rows = rows
+
+        def aggregate(self, pipeline: list[dict[str, Any]]):
+            captured_pipelines[self._name] = pipeline
+            return _Cursor(self._rows)
+
+        def find(self, *a, **kw):
+            raise AssertionError(f"{self._name} must use aggregate(), not find()")
+
+    class _SimpleColl:
+        def __init__(self, rows: list[dict[str, Any]]) -> None:
+            self._rows = rows
+
+        def find(self, *a, **kw):
+            return _Cursor([dict(r) for r in self._rows])
+
+        async def find_one(self, *a, **kw):
+            return dict(self._rows[0]) if self._rows else None
+
+    naive_recent = (now - timedelta(minutes=10)).replace(tzinfo=None)
+    stuck_old = now - timedelta(minutes=150)
+    report_ts = datetime(2026, 12, 29, 7, 30, tzinfo=timezone.utc)
+
+    jobs = [
+        JobRunDoc(
+            id="j-live",
+            job="collect",
+            watch_slug="finance",
+            status="running",
+            started_at=naive_recent,
+        ).model_dump(by_alias=True),
+        JobRunDoc(
+            id="j-stuck",
+            job="analyze",
+            watch_slug="finance",
+            status="running",
+            started_at=stuck_old,
+        ).model_dump(by_alias=True),
+        JobRunDoc(
+            id="j-done",
+            job="collect",
+            watch_slug="other",
+            status="done",
+            started_at=naive_recent,
+        ).model_dump(by_alias=True),
+    ]
+    cal = ScoringCalibrationDoc(
+        id="cal-1",
+        weights={"odi": 0.4, "freq": 0.15, "wtp": 0.25, "trend": 0.1, "feasibility": 0.1},
+        sample_count=10,
+        approved_count=6,
+        rejected_count=4,
+        method="logistic_regression",
+    ).model_dump(by_alias=True)
+
+    fake_db = type(
+        "DB",
+        (),
+        {
+            "watches": _SimpleColl(
+                [WatchDoc(id="w1", slug="finance", name="Finance", markets=["vn"]).model_dump(by_alias=True)]
+            ),
+            "pain_clusters": _AggColl(
+                "pain_clusters",
+                [{"_id": "finance", "opportunity_count": 5, "build_count": 2}],
+            ),
+            "discovery_reports": _AggColl(
+                "discovery_reports",
+                [{"_id": "finance", "last_report_at": report_ts.replace(tzinfo=None)}],
+            ),
+            "scoring_calibrations": _SimpleColl([cal]),
+            "opportunity_reviews": _SimpleColl([]),
+            "studio_postmortems": _SimpleColl([]),
+            "alerts": _SimpleColl([]),
+            "job_runs": _SimpleColl(jobs),
+        },
+    )()
+
+    _INFLIGHT_JOBS.clear()
+    # Duplicate of DB running job should be deduped; distinct inflight job should be appended.
+    _INFLIGHT_JOBS[("collect", "finance")] = {
+        "job": "collect",
+        "watch_slug": "finance",
+        "status": "running",
+        "started_at": now.isoformat(),
+    }
+    _INFLIGHT_JOBS[("cleanup", None)] = {
+        "job": "cleanup",
+        "watch_slug": None,
+        "status": "running",
+        "started_at": now.isoformat(),
+    }
+
+    settings = Settings(
+        _env_file=None,
+        POSTHOG_PROJECT_ID="12345",
+        POSTHOG_PERSONAL_API_KEY="phx_test",
+    )
+    app.dependency_overrides[get_ui_db] = lambda: fake_db
+    app.dependency_overrides[get_ui_settings] = lambda: settings
+    try:
+        client = TestClient(app)
+        resp = client.get("/api/dashboard/bootstrap")
+        assert resp.status_code == 200
+        data = resp.json()
+
+        assert "pain_clusters" in captured_pipelines
+        assert "discovery_reports" in captured_pipelines
+        assert "$group" in captured_pipelines["pain_clusters"][0]
+        assert "$group" in captured_pipelines["discovery_reports"][0]
+
+        w = data["watches"][0]
+        assert w["opportunity_count"] == 5
+        assert w["build_count"] == 2
+        assert w["has_report"] is True
+        assert w["last_report_at"] == report_ts.isoformat()
+
+        assert data["calibration"]["method"] == "logistic_regression"
+        assert data["calibration"]["sample_count"] == 10
+
+        job_keys = [(j["job"], j["watch_slug"]) for j in data["running_jobs"]]
+        assert job_keys == [("collect", "finance"), ("cleanup", None)]
+
+        assert data["finops_status"] == {
+            "configured": True,
+            "posthog_configured": True,
+            "supabase_configured": False,
+        }
+    finally:
+        _INFLIGHT_JOBS.clear()
+        app.dependency_overrides.clear()
+
+
+def test_ui_template_caches_and_hashes_only_dashboard_assets(tmp_path, monkeypatch):
+    import hashlib
+
+    from fastapi.testclient import TestClient
+
+    import app.api.ui as ui_api
+    from app.api.ui import _render_dashboard_html, get_ui_settings
+    from app.config.settings import Settings
+    from app.main import app
+
+    dash_dir = tmp_path / "dashboard"
+    dash_dir.mkdir()
+    js_file = dash_dir / "app.js"
+    js_bytes = b"console.log('desk');\n"
+    js_file.write_bytes(js_bytes)
+    expected_hash = hashlib.sha256(js_bytes).hexdigest()[:8]
+
+    tpl = tmp_path / "dashboard.html"
+    tpl.write_text(
+        '<link rel="stylesheet" href="/static/ui-kit/tokens.css?v=36f3ebe2" />'
+        '<script src="/static/dashboard/app.js"></script>'
+        '<script src="/static/dashboard/missing.js"></script>'
+        '<script src="/static/dashboard/app.js?v=existing"></script>',
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(ui_api, "_TEMPLATE_PATH", tpl)
+    monkeypatch.setattr(ui_api, "_STATIC_DASHBOARD_DIR", dash_dir)
+    monkeypatch.setattr(ui_api, "_CACHED_HTML", None)
+
+    rendered = _render_dashboard_html(debug=False)
+    assert f'/static/dashboard/app.js?v={expected_hash}' in rendered
+    # Missing file left untouched; existing ?v= not duplicated; ui-kit untouched
+    assert 'src="/static/dashboard/missing.js"' in rendered
+    assert 'src="/static/dashboard/app.js?v=existing"' in rendered
+    assert 'href="/static/ui-kit/tokens.css?v=36f3ebe2"' in rendered
+
+    # Subsequent non-debug call uses cache even if file changes
+    tpl.write_text("UPDATED", encoding="utf-8")
+    assert _render_dashboard_html(debug=False) == rendered
+    # Debug mode bypasses cache
+    assert _render_dashboard_html(debug=True) == "UPDATED"
+
+    app.dependency_overrides[get_ui_settings] = lambda: Settings(_env_file=None, debug=True)
+    try:
+        r = TestClient(app).get("/ui")
+        assert r.status_code == 200
+        assert r.text == "UPDATED"
+    finally:
+        app.dependency_overrides.clear()
+        monkeypatch.setattr(ui_api, "_CACHED_HTML", None)
