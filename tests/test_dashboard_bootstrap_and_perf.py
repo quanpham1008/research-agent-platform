@@ -587,3 +587,61 @@ def test_get_watch_report_coerces_null_counters_to_zero():
         assert data["opportunity_count"] == 0
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_concurrent_trigger_collect_prevents_toctou_race(monkeypatch):
+    import asyncio
+    from fastapi import BackgroundTasks, HTTPException
+
+    import app.api.jobs as jobs_api
+    from app.api.jobs import _INFLIGHT_JOBS, trigger_collect
+    from app.config.settings import Settings
+    from persistence.models.corpus import WatchDoc
+
+    ran: list[str | None] = []
+
+    async def _fake_collect(settings, db, *, watch_slug=None):
+        ran.append(watch_slug)
+
+    monkeypatch.setattr(jobs_api, "run_collect", _fake_collect)
+    _INFLIGHT_JOBS.clear()
+
+    gate = asyncio.Event()
+    waiters = 0
+
+    class _SlowRepo:
+        async def get_watch_by_slug(self, slug):
+            return WatchDoc(id=slug, slug=slug, name=slug, markets=["vn"])
+
+        async def list_job_runs(self, limit=20):
+            nonlocal waiters
+            waiters += 1
+            if waiters == 2:
+                gate.set()
+            await gate.wait()
+            return []
+
+    repo = _SlowRepo()
+    settings = Settings(_env_file=None)
+    bg1, bg2 = BackgroundTasks(), BackgroundTasks()
+
+    async def _call(bg: BackgroundTasks):
+        try:
+            res = await trigger_collect(bg, settings, None, repo, watch="race-watch")  # type: ignore[arg-type]
+            return 202, res
+        except HTTPException as exc:
+            return exc.status_code, exc.detail
+
+    try:
+        r1, r2 = await asyncio.gather(_call(bg1), _call(bg2))
+        statuses = sorted([r1[0], r2[0]])
+        assert statuses == [202, 409]
+        assert len(bg1.tasks) + len(bg2.tasks) == 1
+        assert len(_INFLIGHT_JOBS) == 1
+
+        for bg in (bg1, bg2):
+            await bg()
+        assert ran == ["race-watch"]
+        assert _INFLIGHT_JOBS == {}
+    finally:
+        _INFLIGHT_JOBS.clear()

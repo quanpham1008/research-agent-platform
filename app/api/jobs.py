@@ -38,36 +38,37 @@ def get_inflight_jobs() -> list[dict[str, Any]]:
     return [dict(item) for item in _INFLIGHT_JOBS.values()]
 
 
-async def _ensure_not_running(
+async def _acquire_inflight(
     repo: CorpusRepository | None, job: str, watch: str | None
-) -> None:
+) -> tuple[str, str | None]:
     key = (job, watch)
     if key in _INFLIGHT_JOBS:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Job '{job}' for watch '{watch or 'all'}' is already running",
         )
-    if repo is None or not hasattr(repo, "list_job_runs"):
-        return
-    now = utcnow()
-    cutoff = now - timedelta(minutes=STUCK_JOB_MINUTES)
-    runs = await repo.list_job_runs(limit=50)
-    for run in runs:
-        if run.status != "running" or run.job != job or run.watch_slug != watch:
-            continue
-        started_at = run.started_at
-        if isinstance(started_at, datetime) and _as_utc(started_at) > cutoff:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    f"Job '{job}' for watch '{watch or 'all'}' is already running "
-                    f"(started {_as_utc(started_at).isoformat()})"
-                ),
-            )
-
-
-def _mark_inflight(job: str, watch: str | None) -> tuple[str, str | None]:
-    key = (job, watch)
+    if repo is not None and hasattr(repo, "list_job_runs"):
+        now = utcnow()
+        cutoff = now - timedelta(minutes=STUCK_JOB_MINUTES)
+        runs = await repo.list_job_runs(limit=50)
+        for run in runs:
+            if run.status != "running" or run.job != job or run.watch_slug != watch:
+                continue
+            started_at = run.started_at
+            if isinstance(started_at, datetime) and _as_utc(started_at) > cutoff:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        f"Job '{job}' for watch '{watch or 'all'}' is already running "
+                        f"(started {_as_utc(started_at).isoformat()})"
+                    ),
+                )
+    # Atomic check-and-insert (no await between check and set) prevents async TOCTOU races.
+    if key in _INFLIGHT_JOBS:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Job '{job}' for watch '{watch or 'all'}' is already running",
+        )
     _INFLIGHT_JOBS[key] = {
         "job": job,
         "watch_slug": watch,
@@ -87,6 +88,23 @@ async def _track_inflight(
         await coro_fn(*args, **kwargs)
     finally:
         _INFLIGHT_JOBS.pop(key, None)
+
+
+async def _schedule_inflight(
+    background_tasks: BackgroundTasks,
+    repo: CorpusRepository | None,
+    job: str,
+    watch: str | None,
+    coro_fn: Callable[..., Awaitable[Any]],
+    *args: Any,
+    **kwargs: Any,
+) -> None:
+    key = await _acquire_inflight(repo, job, watch)
+    try:
+        background_tasks.add_task(_track_inflight, key, coro_fn, *args, **kwargs)
+    except BaseException:
+        _INFLIGHT_JOBS.pop(key, None)
+        raise
 
 
 def get_jobs_settings() -> Settings:
@@ -118,9 +136,9 @@ async def trigger_collect(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Watch not found: {watch}",
         )
-    await _ensure_not_running(repo, "collect", watch)
-    key = _mark_inflight("collect", watch)
-    background_tasks.add_task(_track_inflight, key, run_collect, settings, db, watch_slug=watch)
+    await _schedule_inflight(
+        background_tasks, repo, "collect", watch, run_collect, settings, db, watch_slug=watch
+    )
     return {"status": "scheduled", "job": "collect", "watch": watch}
 
 
@@ -187,11 +205,11 @@ async def trigger_analyze(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Watch not found: {watch}",
         )
-    await _ensure_not_running(repo, "analyze", watch)
-    key = _mark_inflight("analyze", watch)
-    background_tasks.add_task(
-        _track_inflight,
-        key,
+    await _schedule_inflight(
+        background_tasks,
+        repo,
+        "analyze",
+        watch,
         _run_analyze_job,
         settings,
         db,
@@ -210,11 +228,11 @@ async def trigger_cleanup(
     repo: Annotated[CorpusRepository, Depends(get_jobs_repo)],
     older_than_days: int | None = Query(default=None, ge=1, le=3650),
 ) -> dict:
-    await _ensure_not_running(repo, "cleanup", None)
-    key = _mark_inflight("cleanup", None)
-    background_tasks.add_task(
-        _track_inflight,
-        key,
+    await _schedule_inflight(
+        background_tasks,
+        repo,
+        "cleanup",
+        None,
         run_retention_cleanup,
         settings,
         db,
