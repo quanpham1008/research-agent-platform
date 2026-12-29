@@ -1,7 +1,7 @@
 /* 5 accessible modals: Watch (Create/Edit), Deep-Dive (HTML+MD), Experiment, Postmortem, Manual FinOps. */
 
 import { api, TIMEOUTS } from './api.js';
-import { state } from './state.js';
+import { state, nextSeq, isCurrentSeq } from './state.js';
 import { slugify } from './logic.js';
 import { esc, openModal, closeModal, withBusy, toast } from './ui.js';
 
@@ -270,7 +270,7 @@ export async function openDeepDiveModal(
   { onBeforeOpen, focusTrigger } = {}
 ) {
   if (!state.selectedSlug || !clusterSlug) return false;
-  return withBusy(`deep-dive:${clusterSlug}`, btn, async () => {
+  return withBusy('deep-dive', btn, async () => {
     toast('Đang chạy Deep-Dive & kiểm trích dẫn (có thể mất tới 1–3 phút)...');
     try {
       const res = await api(
@@ -356,6 +356,7 @@ function populateWatchSelect(selectEl, customInput, desiredWatch = '') {
     if (customInput) customInput.value = '';
   } else {
     selectEl.value = '__custom__';
+    if (customInput) customInput.value = '';
   }
   syncCustomInput(selectEl, customInput);
 }
@@ -379,8 +380,10 @@ async function ensureWatchClusters(watchSlug) {
 
 async function populateClusterSelect(watchSelect, clusterSelect, customInput, desiredCluster = '') {
   if (!clusterSelect) return;
+  const seq = nextSeq('modal-cluster-select');
   const watchSlug = watchSelect ? watchSelect.value : '';
   const clusters = await ensureWatchClusters(watchSlug);
+  if (!isCurrentSeq('modal-cluster-select', seq)) return;
   const opts = clusters.map(
     (c) =>
       `<option value="${esc(c.cluster_slug)}">${esc(c.cluster_slug)} — ${esc(c.title)} (${Number(c.latest_score || 0).toFixed(0)})</option>`
@@ -400,6 +403,7 @@ async function populateClusterSelect(watchSelect, clusterSelect, customInput, de
     if (customInput) customInput.value = '';
   } else {
     clusterSelect.value = '__custom__';
+    if (customInput) customInput.value = '';
   }
   syncCustomInput(clusterSelect, customInput);
 }

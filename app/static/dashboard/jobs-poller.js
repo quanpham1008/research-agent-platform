@@ -1,6 +1,6 @@
 /* Live background job poller and topbar #job-status-pill renderer. */
 
-import { api, TIMEOUTS } from './api.js';
+import { api, abortRequest, TIMEOUTS } from './api.js';
 import { state } from './state.js';
 import { esc, toast } from './ui.js';
 
@@ -16,7 +16,8 @@ const JOB_LABELS = {
 };
 
 let pollTimer = null;
-let pollingInFlight = false;
+let pollGeneration = 0;
+let activePollGen = 0;
 let onFinishedCallback = null;
 let visibilityBound = false;
 
@@ -82,6 +83,9 @@ export function renderJobPill() {
 }
 
 export function updateRunningJobs(jobs) {
+  pollGeneration += 1;
+  activePollGen = 0;
+  abortRequest('jobs-poll');
   state.runningJobs = dedupeRunning(jobs);
   renderJobPill();
   if (!state.runningJobs.length) {
@@ -97,14 +101,16 @@ export function stopJobPoller() {
 }
 
 async function pollOnce() {
-  if (pollingInFlight || document.hidden || !state.runningJobs.length) return;
-  pollingInFlight = true;
+  const gen = pollGeneration;
+  if (activePollGen === gen || document.hidden || !state.runningJobs.length) return;
+  activePollGen = gen;
   const prevJobs = state.runningJobs.slice();
   try {
     const freshJobs = await api('/api/jobs?limit=10', {
       timeoutMs: TIMEOUTS.READ,
       abortKey: 'jobs-poll',
     });
+    if (gen !== pollGeneration) return;
     if (Array.isArray(freshJobs)) {
       state.jobs = freshJobs;
       const nextRunning = dedupeRunning(freshJobs);
@@ -123,7 +129,12 @@ async function pollOnce() {
       state.runningJobs = nextRunning;
       renderJobPill();
 
+      if (!state.runningJobs.length) {
+        stopJobPoller();
+      }
+
       if (finished.length) {
+        stopJobPoller();
         for (const f of finished) {
           const name = JOB_LABELS[f.job] || f.job || 'Job';
           const target = f.watch_slug ? ` (${f.watch_slug})` : '';
@@ -133,21 +144,26 @@ async function pollOnce() {
             toast(`Hoàn tất ${name}${target}`);
           }
         }
-        if (typeof onFinishedCallback === 'function') {
-          await onFinishedCallback(finished);
+        try {
+          if (typeof onFinishedCallback === 'function') {
+            await onFinishedCallback(finished);
+          }
+        } finally {
+          if (state.runningJobs.length && !document.hidden) {
+            syncJobPoller();
+          }
         }
-      }
-
-      if (!state.runningJobs.length) {
-        stopJobPoller();
       }
     }
   } catch (err) {
+    if (gen !== pollGeneration) return;
     if (!err || !err.isAborted) {
       renderJobPill();
     }
   } finally {
-    pollingInFlight = false;
+    if (activePollGen === gen) {
+      activePollGen = 0;
+    }
   }
 }
 

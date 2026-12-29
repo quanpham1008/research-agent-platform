@@ -1107,3 +1107,255 @@ def test_ui_template_caches_and_hashes_only_dashboard_assets(tmp_path, monkeypat
     finally:
         app.dependency_overrides.clear()
         monkeypatch.setattr(ui_api, "_CACHED_HTML", None)
+
+
+async def test_fetch_unack_alerts_summary_uses_aggregation_and_keeps_exact_counts_over_200():
+    from app.api.ui import _fetch_unack_alerts_summary
+
+    captured_pipelines: list[list[dict[str, Any]]] = []
+
+    class _Cursor:
+        def __init__(self, rows: list[dict[str, Any]]) -> None:
+            self._rows = list(rows)
+
+        def __aiter__(self):
+            self._it = iter(self._rows)
+            return self
+
+        async def __anext__(self):
+            try:
+                return next(self._it)
+            except StopIteration as exc:
+                raise StopAsyncIteration from exc
+
+    class _AggAlerts:
+        def aggregate(self, pipeline: list[dict[str, Any]]):
+            captured_pipelines.append(pipeline)
+            return _Cursor(
+                [
+                    {"_id": "finance", "count": 176},
+                    {"_id": "health", "count": 85},
+                    {"_id": None, "count": 14},
+                ]
+            )
+
+        def find(self, *a, **kw):
+            raise AssertionError("Must use aggregate(), not find()")
+
+    agg_db = type("DB", (), {"alerts": _AggAlerts()})()
+    summary = await _fetch_unack_alerts_summary(agg_db)  # type: ignore[arg-type]
+
+    assert len(captured_pipelines) == 1
+    assert captured_pipelines[0] == [
+        {"$match": {"acknowledged": False}},
+        {"$group": {"_id": "$watch_slug", "count": {"$sum": 1}}},
+    ]
+    assert summary == {
+        "unacknowledged_total": 275,
+        "unacknowledged_by_watch": {"finance": 176, "health": 85},
+        "unacknowledged_global": 14,
+    }
+
+    # Fallback without aggregate() must also stream past 200 without truncation
+    fallback_rows = [
+        {"_id": f"f-{i}", "watch_slug": "finance", "acknowledged": False}
+        for i in range(215)
+    ] + [
+        {"_id": f"g-{i}", "watch_slug": None, "acknowledged": False}
+        for i in range(10)
+    ] + [
+        {"_id": "ack-1", "watch_slug": "finance", "acknowledged": True},
+    ]
+
+    class _FindOnlyAlerts:
+        def find(self, flt: dict[str, Any]):
+            assert flt == {"acknowledged": False}
+            return _Cursor([r for r in fallback_rows if not r.get("acknowledged")])
+
+    fallback_db = type("DB", (), {"alerts": _FindOnlyAlerts()})()
+    fallback_summary = await _fetch_unack_alerts_summary(fallback_db)  # type: ignore[arg-type]
+    assert fallback_summary == {
+        "unacknowledged_total": 225,
+        "unacknowledged_by_watch": {"finance": 215},
+        "unacknowledged_global": 10,
+    }
+
+
+def test_bootstrap_emits_has_collected_and_last_collected_at_from_cursors_and_jobs():
+    from fastapi.testclient import TestClient
+
+    from app.api.ui import get_ui_db, get_ui_settings
+    from app.config.settings import Settings
+    from app.main import app
+    from persistence.models.corpus import JobRunDoc, WatchDoc
+
+    t_cursor_id = datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc)
+    t_cursor_slug = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)
+    t_job_done = datetime(2026, 12, 29, 6, 30, tzinfo=timezone.utc)
+    t_job_global = datetime(2026, 12, 27, 9, 0, tzinfo=timezone.utc)
+    captured_cursor_pipeline: list[list[dict[str, Any]]] = []
+
+    class _Cursor:
+        def __init__(self, rows: list[dict[str, Any]]) -> None:
+            self._rows = list(rows)
+
+        def sort(self, *a, **kw):
+            return self
+
+        def limit(self, n):
+            self._rows = self._rows[:n]
+            return self
+
+        def __aiter__(self):
+            self._it = iter(self._rows)
+            return self
+
+        async def __anext__(self):
+            try:
+                return next(self._it)
+            except StopIteration as exc:
+                raise StopAsyncIteration from exc
+
+    class _SimpleColl:
+        def __init__(self, rows: list[dict[str, Any]]) -> None:
+            self._rows = rows
+
+        def find(self, *a, **kw):
+            return _Cursor([dict(r) for r in self._rows])
+
+        async def find_one(self, *a, **kw):
+            return dict(self._rows[0]) if self._rows else None
+
+    class _AggCursors:
+        def aggregate(self, pipeline: list[dict[str, Any]]):
+            captured_cursor_pipeline.append(pipeline)
+            return _Cursor(
+                [
+                    {"_id": "id-cursor-watch", "last_ok_at": t_cursor_id.replace(tzinfo=None)},
+                    {"_id": "slug-cursor-watch", "last_ok_at": t_cursor_slug},
+                ]
+            )
+
+        def find(self, *a, **kw):
+            raise AssertionError("cursors should use aggregate() when available")
+
+    watches = [
+        WatchDoc(id="id-cursor-watch", slug="w-by-id", name="By ID", markets=["vn"]).model_dump(by_alias=True),
+        WatchDoc(id="id-slug-watch", slug="slug-cursor-watch", name="By Slug", markets=["vn"]).model_dump(by_alias=True),
+        WatchDoc(id="id-job-watch", slug="w-by-job", name="By Job", markets=["vn"]).model_dump(by_alias=True),
+        WatchDoc(id="id-brand-new", slug="w-brand-new", name="Brand New", markets=["vn"]).model_dump(by_alias=True),
+    ]
+    jobs = [
+        JobRunDoc(
+            id="j-done",
+            job="collect",
+            watch_slug="w-by-job",
+            status="partial",
+            started_at=t_job_done - timedelta(minutes=5),
+            finished_at=t_job_done,
+        ).model_dump(by_alias=True),
+        JobRunDoc(
+            id="j-failed",
+            job="collect",
+            watch_slug="w-brand-new",
+            status="failed",
+            started_at=t_job_done,
+            finished_at=t_job_done,
+        ).model_dump(by_alias=True),
+    ]
+
+    fake_db = type(
+        "DB",
+        (),
+        {
+            "watches": _SimpleColl(watches),
+            "pain_clusters": _SimpleColl([]),
+            "discovery_reports": _SimpleColl([]),
+            "cursors": _AggCursors(),
+            "scoring_calibrations": _SimpleColl([]),
+            "opportunity_reviews": _SimpleColl([]),
+            "studio_postmortems": _SimpleColl([]),
+            "alerts": _SimpleColl([]),
+            "job_runs": _SimpleColl(jobs),
+        },
+    )()
+
+    app.dependency_overrides[get_ui_db] = lambda: fake_db
+    app.dependency_overrides[get_ui_settings] = lambda: Settings(_env_file=None)
+    try:
+        resp = TestClient(app).get("/api/dashboard/bootstrap")
+        assert resp.status_code == 200
+        by_slug = {w["slug"]: w for w in resp.json()["watches"]}
+
+        assert captured_cursor_pipeline == [[
+            {"$match": {"last_ok_at": {"$ne": None}}},
+            {"$group": {"_id": "$watch_id", "last_ok_at": {"$max": "$last_ok_at"}}},
+        ]]
+
+        assert by_slug["w-by-id"]["opportunity_count"] == 0
+        assert by_slug["w-by-id"]["has_collected"] is True
+        assert by_slug["w-by-id"]["last_collected_at"] == t_cursor_id.isoformat()
+
+        assert by_slug["slug-cursor-watch"]["has_collected"] is True
+        assert by_slug["slug-cursor-watch"]["last_collected_at"] == t_cursor_slug.isoformat()
+
+        assert by_slug["w-by-job"]["opportunity_count"] == 0
+        assert by_slug["w-by-job"]["has_collected"] is True
+        assert by_slug["w-by-job"]["last_collected_at"] == t_job_done.isoformat()
+
+        assert by_slug["w-brand-new"]["has_collected"] is False
+        assert by_slug["w-brand-new"]["last_collected_at"] is None
+    finally:
+        app.dependency_overrides.clear()
+
+    # Global collect job (watch_slug=None, status=done) marks active watches collected, not paused watches,
+    # and cursors .find() fallback merges cursor last_ok_at (ignoring last_ok_at=None)
+    t_fallback_cursor = datetime(2026, 12, 29, 9, 15, tzinfo=timezone.utc)
+    global_watches = [
+        WatchDoc(id="wa", slug="w-active", name="Active", markets=["vn"], active=True).model_dump(by_alias=True),
+        WatchDoc(id="wp", slug="w-paused", name="Paused", markets=["vn"], active=False).model_dump(by_alias=True),
+        WatchDoc(id="wc", slug="w-cursor-fb", name="Fallback Cursor", markets=["vn"], active=False).model_dump(by_alias=True),
+    ]
+    global_jobs = [
+        JobRunDoc(
+            id="j-global",
+            job="collect",
+            watch_slug=None,
+            status="done",
+            started_at=t_job_global - timedelta(minutes=3),
+            finished_at=t_job_global,
+        ).model_dump(by_alias=True),
+    ]
+    fallback_cursors = [
+        {"_id": "cur-ok", "watch_id": "wc", "connector": "app_store", "query_key": "q1", "last_ok_at": t_fallback_cursor},
+        {"_id": "cur-none", "watch_id": "wp", "connector": "app_store", "query_key": "q2", "last_ok_at": None},
+    ]
+    fallback_db = type(
+        "DB",
+        (),
+        {
+            "watches": _SimpleColl(global_watches),
+            "pain_clusters": _SimpleColl([]),
+            "discovery_reports": _SimpleColl([]),
+            "cursors": _SimpleColl(fallback_cursors),
+            "scoring_calibrations": _SimpleColl([]),
+            "opportunity_reviews": _SimpleColl([]),
+            "studio_postmortems": _SimpleColl([]),
+            "alerts": _SimpleColl([]),
+            "job_runs": _SimpleColl(global_jobs),
+        },
+    )()
+    app.dependency_overrides[get_ui_db] = lambda: fallback_db
+    app.dependency_overrides[get_ui_settings] = lambda: Settings(_env_file=None)
+    try:
+        resp = TestClient(app).get("/api/dashboard/bootstrap")
+        assert resp.status_code == 200
+        by_slug = {w["slug"]: w for w in resp.json()["watches"]}
+        assert by_slug["w-active"]["has_collected"] is True
+        assert by_slug["w-active"]["last_collected_at"] == t_job_global.isoformat()
+        assert by_slug["w-paused"]["has_collected"] is False
+        assert by_slug["w-paused"]["last_collected_at"] is None
+        assert by_slug["w-cursor-fb"]["has_collected"] is True
+        assert by_slug["w-cursor-fb"]["last_collected_at"] == t_fallback_cursor.isoformat()
+    finally:
+        app.dependency_overrides.clear()

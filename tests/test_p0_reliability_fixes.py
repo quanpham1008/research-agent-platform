@@ -217,6 +217,65 @@ async def test_live_finops_checks_30d_revenue_before_killing_30d_app():
     assert res.snapshots[0].paid_orders_count == 6
 
 
+async def test_live_finops_skips_classification_when_30d_supabase_errors():
+    now = datetime(2026, 12, 29, 8, 0, tzinfo=timezone.utc)
+    exp = ValidationExperimentDoc(
+        id="e1", experiment_id="exp-1", app_id="so-chi", watch_slug="finance",
+        cluster_slug="sync", segment="b2c", market="vn",
+        started_at=now - timedelta(days=32), status="go",
+    )
+    saved_snapshots: list[Any] = []
+
+    class _Repo:
+        async def list_experiments(self, **kw):
+            return [exp]
+
+        async def list_latest_finops_snapshots(self, **kw):
+            return []
+
+        async def save_finops_snapshot(self, doc):
+            saved_snapshots.append(doc)
+            return doc
+
+    class _PH:
+        configured = True
+
+        async def fetch_app_metrics(self, app_id, window_days=14):
+            return {
+                "status": "ok", "unique_visitors": 300, "tool_starts": 100,
+                "tool_completions": 50, "ai_accepted": 45, "ai_overridden": 2,
+                "share_exports": 10, "ai_cost_usd": 1.0, "tfvc_median_sec": 12.0,
+            }
+
+        async def fetch_15m_anomalies(self, app_id, **kw):
+            return {"status": "ok", "app_id": app_id, "breached": False}
+
+    class _SB:
+        configured = True
+
+        def __init__(self) -> None:
+            self.calls: list[int] = []
+
+        async def fetch_revenue_summary(self, app_id, window_days=14):
+            self.calls.append(window_days)
+            if window_days == 14:
+                return {"status": "ok", "paid_orders_count": 0, "net_usd": 0.0, "payment_fee_usd": 0.0}
+            return {"status": "error", "error": "http_503"}
+
+    sb = _SB()
+    res = await evaluate_live_apps_finops(
+        repo=_Repo(), ph_client=_PH(), sb_client=sb,  # type: ignore[arg-type]
+        settings=Settings(_env_file=None), window_days=14, now=now,
+    )
+    assert sb.calls == [14, 30]
+    assert res.snapshots == []
+    assert saved_snapshots == []
+    assert any(
+        err.get("app_id") == "so-chi" and "supabase_30d:http_503" in err.get("error", "")
+        for err in res.errors
+    )
+
+
 def test_scheduler_registers_15m_finops_anomaly_job():
     sched = build_scheduler(Settings(_env_file=None))
     jobs = {j.id: j for j in sched.get_jobs()}

@@ -1,7 +1,7 @@
 /* Research Desk ES module entrypoint: bootstrap, hash router, lazy screen loader & delegated events. */
 
 import { api, TIMEOUTS } from './api.js';
-import { state, isFresh, invalidate } from './state.js';
+import { state, invalidate } from './state.js';
 import { scopedAlerts } from './logic.js';
 import { esc, initModals, withBusy, toast, setErrorBanner } from './ui.js';
 import { updateRunningJobs, syncJobPoller } from './jobs-poller.js';
@@ -102,10 +102,10 @@ function renderNavBadges() {
   const alertBadge = document.getElementById('nav-badge-alerts');
   if (alertBadge) {
     let unread = 0;
-    if (isFresh('alerts') && Array.isArray(state.alerts)) {
-      unread = scopedAlerts(state.alerts, 'all', null).filter((a) => !a.acknowledged).length;
-    } else if (state.alertsSummary) {
+    if (state.alertsSummary && typeof state.alertsSummary === 'object') {
       unread = Number(state.alertsSummary.unacknowledged_total || 0);
+    } else if (Array.isArray(state.alerts)) {
+      unread = scopedAlerts(state.alerts, 'all', null).filter((a) => !a.acknowledged).length;
     }
     if (unread > 0) {
       alertBadge.textContent = String(unread);
@@ -574,6 +574,8 @@ async function handleDelegatedClick(event) {
     case 'ack-alert':
       await ackAlertAction(d.alertId || '', btn, {
         onAcknowledged: async () => {
+          renderNavBadges();
+          renderKPIs();
           await loadBootstrap();
           renderAlertsScreen();
         },

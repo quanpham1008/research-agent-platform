@@ -148,10 +148,16 @@ async def evaluate_live_apps_finops(
                 and int(sb_rev.get("paid_orders_count", 0)) == 0
             ):
                 sb_30d = await sb_client.fetch_revenue_summary(app_id, window_days=30)
-                if (
-                    sb_30d.get("status") != "error"
-                    and int(sb_30d.get("paid_orders_count", 0)) > 0
-                ):
+                if sb_30d.get("status") == "error":
+                    err_msg = f"supabase_30d:{sb_30d.get('error', 'unknown_error')}"
+                    logger.warning(
+                        "Skipping FinOps classification for app_id=%s due to 30d Supabase telemetry error (%s)",
+                        app_id,
+                        err_msg,
+                    )
+                    result.errors.append({"app_id": app_id, "error": err_msg})
+                    continue
+                if int(sb_30d.get("paid_orders_count", 0)) > 0:
                     sb_rev = sb_30d
 
             finops_in = AppFinopsInput(

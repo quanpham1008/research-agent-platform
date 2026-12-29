@@ -17,9 +17,12 @@ STATE_PATH = (DASHBOARD_DIR / "state.js").as_uri()
 API_PATH = (DASHBOARD_DIR / "api.js").as_uri()
 UI_PATH = (DASHBOARD_DIR / "ui.js").as_uri()
 OPPS_SCREEN_PATH = (DASHBOARD_DIR / "screens" / "opportunities.js").as_uri()
+ALERTS_SCREEN_PATH = (DASHBOARD_DIR / "screens" / "alerts.js").as_uri()
+JOBS_POLLER_PATH = (DASHBOARD_DIR / "jobs-poller.js").as_uri()
 DETAIL_DRAWER_PATH = (DASHBOARD_DIR / "detail-drawer.js").as_uri()
 MODALS_PATH = (DASHBOARD_DIR / "modals.js").as_uri()
 MAIN_PATH = (DASHBOARD_DIR / "main.js").as_uri()
+DASHBOARD_HTML_PATH = ROOT / "app" / "ui_templates" / "dashboard.html"
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 
 
@@ -414,22 +417,39 @@ const switchedToB = {{
   stepperShowsStep4: elements['opp-stepper'].innerHTML.includes('1 cụm BUILD'),
 }};
 
-// Once alerts are marked fresh, state.alerts is authoritative
+// Once alerts are loaded & marked fresh with a capped list (e.g. 100 items while summary has 176),
+// state.alertsSummary MUST remain the single authoritative source (no truncation!)
+S.state.alertsSummary = {{
+  unacknowledged_total: 176,
+  unacknowledged_by_watch: {{ 'watch-b': 120 }},
+  unacknowledged_global: 5,
+}};
+S.state.alerts = Array.from({{ length: 100 }}, (_, i) => ({{
+  _id: `a-${{i}}`,
+  watch_slug: 'watch-b',
+  acknowledged: false,
+}}));
 S.markLoaded('alerts');
 O.renderKPIs();
-const afterAlertsLoaded = elements['kpi-alerts'].textContent;
+const afterAlertsLoadedWatchScope = elements['kpi-alerts'].textContent;
 
-// After invalidation + bootstrap refresh, fresh alertsSummary overrides stale state.alerts
-S.invalidate('alerts');
-S.state.alertsSummary = {{
-  unacknowledged_total: 6,
-  unacknowledged_by_watch: {{ 'watch-b': 4 }},
-  unacknowledged_global: 1,
-}};
+S.state.alertScope = 'all';
 O.renderKPIs();
-const afterAlertsInvalidated = elements['kpi-alerts'].textContent;
+const afterAlertsLoadedAllScope = elements['kpi-alerts'].textContent;
 
-console.log(JSON.stringify({{ switchedToB, afterAlertsLoaded, afterAlertsInvalidated }}));
+// Fallback to scopedAlerts(state.alerts) ONLY when state.alertsSummary is null/absent
+S.state.alertsSummary = null;
+S.state.alertScope = 'watch';
+S.state.alerts = [{{ _id: 'only-1', watch_slug: 'watch-b', acknowledged: false }}];
+O.renderKPIs();
+const whenSummaryNull = elements['kpi-alerts'].textContent;
+
+console.log(JSON.stringify({{
+  switchedToB,
+  afterAlertsLoadedWatchScope,
+  afterAlertsLoadedAllScope,
+  whenSummaryNull,
+}}));
 """
     out = subprocess.run(
         ["node", "--input-type=module", "-e", script],
@@ -445,8 +465,9 @@ console.log(JSON.stringify({{ switchedToB, afterAlertsLoaded, afterAlertsInvalid
         "stepperHasCollectCta": True,
         "stepperShowsStep4": False,
     }
-    assert res["afterAlertsLoaded"] == "1"
-    assert res["afterAlertsInvalidated"] == "5"
+    assert res["afterAlertsLoadedWatchScope"] == "125"
+    assert res["afterAlertsLoadedAllScope"] == "176"
+    assert res["whenSummaryNull"] == "1"
 
 
 def test_detail_drawer_retry_and_modal_launch_restore_focus_to_visible_card_button():
@@ -703,7 +724,9 @@ globalThis.history = {{ replaceState: () => {{}} }};
 
 let bootstrapAlertsTotal = 0;
 let bootstrapBuildCount = 0;
+const fetchedUrls = [];
 globalThis.fetch = async (url) => {{
+  fetchedUrls.push(url);
   if (url.includes('/api/dashboard/bootstrap')) {{
     return new Response(JSON.stringify({{
       watches: [{{ slug: 'w1', name: 'W1', active: true, markets: ['vn'], opportunity_count: bootstrapBuildCount, build_count: bootstrapBuildCount }}],
@@ -715,6 +738,17 @@ globalThis.fetch = async (url) => {{
       retention_days: 180,
       running_jobs: [],
     }}), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
+  }}
+  if (url.includes('/api/alerts')) {{
+    const capped = Array.from({{ length: 100 }}, (_, i) => ({{
+      _id: `al-${{i}}`,
+      kind: 'opportunity_build',
+      watch_slug: 'w1',
+      title: `Alert ${{i}}`,
+      message: 'msg',
+      acknowledged: false,
+    }}));
+    return new Response(JSON.stringify(capped), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
   }}
   return new Response('[]', {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
 }};
@@ -730,10 +764,8 @@ const initialHiddenBadges = {{
   alertText: byId['nav-badge-alerts'].textContent,
 }};
 
-// Simulate stale state.alerts from an earlier Alerts visit, then clicking Refresh after new alerts arrived
-S.state.alerts = [{{ _id: 'old-1', watch_slug: 'w1', acknowledged: false }}];
-S.markLoaded('alerts');
-bootstrapAlertsTotal = 4;
+// Refresh when 176 unread alerts exist on server
+bootstrapAlertsTotal = 176;
 bootstrapBuildCount = 2;
 
 const refreshBtn = {{
@@ -758,7 +790,23 @@ const afterRefresh = {{
   kpiOpps: byId['kpi-opps'].textContent,
 }};
 
-console.log(JSON.stringify({{ initialHiddenBadges, afterRefresh }}));
+// Open Alerts tab (returns 100 items): nav badge & KPI must STAY 176 (never truncate to 100!)
+const alertsNavBtn = {{
+  dataset: {{ screen: 'alerts' }},
+  closest(sel) {{ return sel === '.nav-item[data-screen]' ? this : null; }},
+}};
+for (const fn of docListeners.click || []) {{
+  fn({{ target: alertsNavBtn }});
+}}
+await new Promise((r) => setTimeout(r, 50));
+
+const afterOpeningAlertsTab = {{
+  alertText: byId['nav-badge-alerts'].textContent,
+  kpiAlerts: byId['kpi-alerts'].textContent,
+  alertsFetchedWith200: fetchedUrls.some((u) => u.includes('/api/alerts?limit=200')),
+}};
+
+console.log(JSON.stringify({{ initialHiddenBadges, afterRefresh, afterOpeningAlertsTab }}));
 process.exit(0);
 """
     out = subprocess.run(
@@ -778,9 +826,14 @@ process.exit(0);
         "oppHidden": False,
         "oppText": "2",
         "alertHidden": False,
-        "alertText": "4",
-        "kpiAlerts": "4",
+        "alertText": "176",
+        "kpiAlerts": "176",
         "kpiOpps": "2",
+    }
+    assert res["afterOpeningAlertsTab"] == {
+        "alertText": "176",
+        "kpiAlerts": "176",
+        "alertsFetchedWith200": True,
     }
 
     main_src = (DASHBOARD_DIR / "main.js").read_text(encoding="utf-8")
@@ -874,4 +927,402 @@ return {
     assert res["code"] == "Use <code>&lt;script&gt;</code> safely"
     assert res["emptyDate"] == "—"
     assert "20/12/2026" in res["validDate"]
+
+
+def test_alerts_screen_fetches_limit_200_and_optimistically_decrements_summary_on_ack():
+    script = f"""
+const byId = {{
+  'tab-alerts': {{ innerHTML: '', querySelectorAll: () => [] }},
+  'toast': {{ textContent: '', style: {{}} }},
+}};
+globalThis.document = {{
+  getElementById: (id) => byId[id] || null,
+}};
+
+const fetched = [];
+globalThis.fetch = async (url, opts) => {{
+  fetched.push({{ url, method: opts?.method || 'GET' }});
+  if (url.startsWith('/api/alerts?')) {{
+    return new Response(JSON.stringify([
+      {{ _id: 'w-a1', kind: 'opportunity_build', watch_slug: 'finance', title: 'T1', message: 'M1', acknowledged: false }},
+      {{ _id: 'g-a1', kind: 'quota_warning', watch_slug: null, title: 'T2', message: 'M2', acknowledged: false }},
+      {{ _id: 'g-zero', kind: 'quota_warning', watch_slug: null, title: 'T3', message: 'M3', acknowledged: false }},
+    ]), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
+  }}
+  if (url.includes('/ack')) {{
+    return new Response(JSON.stringify({{ ok: true }}), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
+  }}
+  return new Response('[]', {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
+}};
+
+const S = await import({json.dumps(STATE_PATH)});
+const A = await import({json.dumps(ALERTS_SCREEN_PATH)});
+
+S.state.selectedSlug = 'finance';
+S.state.alertsSummary = {{
+  unacknowledged_total: 176,
+  unacknowledged_by_watch: {{ finance: 120 }},
+  unacknowledged_global: 1,
+}};
+
+await A.loadAlertsScreen({{ force: true }});
+
+const snapshotsBeforeCallback = [];
+await A.ackAlertAction('w-a1', null, {{
+  onAcknowledged: async () => {{
+    snapshotsBeforeCallback.push(JSON.parse(JSON.stringify(S.state.alertsSummary)));
+  }},
+}});
+
+await A.ackAlertAction('g-a1', null, {{
+  onAcknowledged: async () => {{
+    snapshotsBeforeCallback.push(JSON.parse(JSON.stringify(S.state.alertsSummary)));
+  }},
+}});
+
+// Clamping at >= 0 when global count is already 0
+S.state.alertsSummary.unacknowledged_total = 0;
+S.state.alertsSummary.unacknowledged_global = 0;
+await A.ackAlertAction('g-zero', null, {{
+  onAcknowledged: async () => {{
+    snapshotsBeforeCallback.push(JSON.parse(JSON.stringify(S.state.alertsSummary)));
+  }},
+}});
+
+console.log(JSON.stringify({{
+  fetchedUrls: fetched.map((f) => f.url),
+  snapshotsBeforeCallback,
+}}));
+process.exit(0);
+"""
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    res = json.loads(out)
+    assert "/api/alerts?limit=200" in res["fetchedUrls"]
+    assert res["snapshotsBeforeCallback"][0] == {
+        "unacknowledged_total": 175,
+        "unacknowledged_by_watch": {"finance": 119},
+        "unacknowledged_global": 1,
+    }
+    assert res["snapshotsBeforeCallback"][1] == {
+        "unacknowledged_total": 174,
+        "unacknowledged_by_watch": {"finance": 119},
+        "unacknowledged_global": 0,
+    }
+    assert res["snapshotsBeforeCallback"][2] == {
+        "unacknowledged_total": 0,
+        "unacknowledged_by_watch": {"finance": 119},
+        "unacknowledged_global": 0,
+    }
+
+
+def test_jobs_poller_generation_guard_aborts_stale_polls_and_stops_timer_before_callback():
+    script = f"""
+const byId = {{
+  'job-status-pill': {{ hidden: true, innerHTML: '' }},
+  'toast': {{ textContent: '', style: {{}} }},
+}};
+const docListeners = {{}};
+globalThis.document = {{
+  hidden: false,
+  getElementById: (id) => byId[id] || null,
+  addEventListener: (ev, fn) => {{ docListeners[ev] = fn; }},
+}};
+
+let activeIntervalCb = null;
+let clearedCount = 0;
+globalThis.setInterval = (fn) => {{
+  activeIntervalCb = fn;
+  return 101;
+}};
+globalThis.clearInterval = () => {{
+  activeIntervalCb = null;
+  clearedCount += 1;
+}};
+
+let fetchStep = 0;
+let firstResolve = null;
+let firstAborted = false;
+globalThis.fetch = (url, opts) => {{
+  fetchStep += 1;
+  if (fetchStep === 1) {{
+    return new Promise((resolve, reject) => {{
+      firstResolve = resolve;
+      opts.signal.addEventListener('abort', () => {{
+        firstAborted = true;
+        // Resolve even if aborted wouldn't happen in real fetch, so let's also test abort rejection
+        const err = new Error('aborted');
+        err.name = 'AbortError';
+        reject(err);
+      }});
+    }});
+  }}
+  if (fetchStep === 2) {{
+    // Stale response that ignores abort and resolves AFTER updateRunningJobs bumped generation
+    return new Promise((resolve) => {{
+      firstResolve = () => resolve(new Response(JSON.stringify([
+        {{ job: 'collect', watch_slug: 'w1', status: 'done' }},
+      ]), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }}));
+    }});
+  }}
+  return Promise.resolve(new Response(JSON.stringify([
+    {{ job: 'analyze', watch_slug: 'w2', status: 'done' }},
+  ]), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }}));
+}};
+
+const S = await import({json.dumps(STATE_PATH)});
+const P = await import({json.dumps(JOBS_POLLER_PATH)});
+
+let callbackInvocations = 0;
+let timerClearedBeforeCallback = null;
+const onFinished = async (finished) => {{
+  callbackInvocations += 1;
+  timerClearedBeforeCallback = activeIntervalCb === null;
+  return finished;
+}};
+
+// 1. Start running job & trigger poll #1, then updateRunningJobs must abort in-flight poll #1
+P.updateRunningJobs([{{ job: 'collect', watch_slug: 'w1', status: 'running', started_at: new Date().toISOString() }}]);
+P.syncJobPoller({{ onJobFinished: onFinished }});
+activeIntervalCb();
+P.updateRunningJobs([{{ job: 'collect', watch_slug: 'w1', status: 'running', started_at: new Date().toISOString() }}]);
+await new Promise((r) => setTimeout(r, 10));
+
+// 2. Trigger poll #2, bump generation via updateRunningJobs BEFORE poll #2 resolves -> stale response must be ignored
+activeIntervalCb();
+P.updateRunningJobs([{{ job: 'analyze', watch_slug: 'w2', status: 'running', started_at: new Date().toISOString() }}]);
+firstResolve();
+await new Promise((r) => setTimeout(r, 10));
+const afterStaleResolve = {{
+  callbackInvocations,
+  runningJobs: S.state.runningJobs.map((j) => `${{j.job}}:${{j.watch_slug}}`),
+}};
+
+// 3. Trigger poll #3 where job finishes -> stopJobPoller MUST execute BEFORE awaiting onFinishedCallback
+activeIntervalCb();
+await new Promise((r) => setTimeout(r, 20));
+
+console.log(JSON.stringify({{
+  firstAborted,
+  afterStaleResolve,
+  callbackInvocations,
+  timerClearedBeforeCallback,
+  clearedCountPositive: clearedCount > 0,
+}}));
+process.exit(0);
+"""
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    res = json.loads(out)
+    assert res["firstAborted"] is True
+    assert res["afterStaleResolve"] == {
+        "callbackInvocations": 0,
+        "runningJobs": ["analyze:w2"],
+    }
+    assert res["callbackInvocations"] == 1
+    assert res["timerClearedBeforeCallback"] is True
+    assert res["clearedCountPositive"] is True
+
+
+def test_modals_shared_deep_dive_lock_custom_clear_and_cluster_select_seq_guard():
+    script = f"""
+const makeClassList = () => {{
+  const set = new Set();
+  return {{
+    add: (...c) => c.forEach((x) => set.add(x)),
+    remove: (...c) => c.forEach((x) => set.delete(x)),
+    contains: (c) => set.has(c),
+  }};
+}};
+const byId = {{}};
+const makeEl = (id) => {{
+  const listeners = {{}};
+  const el = {{
+    id,
+    value: '',
+    textContent: '',
+    innerHTML: '',
+    hidden: false,
+    disabled: false,
+    readOnly: false,
+    isConnected: true,
+    style: {{}},
+    classList: makeClassList(),
+    setAttribute() {{}},
+    removeAttribute() {{}},
+    hasAttribute() {{ return false; }},
+    getAttribute() {{ return null; }},
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    getClientRects() {{ return [{{ width: 10, height: 10 }}]; }},
+    focus() {{}},
+    addEventListener(ev, fn) {{ listeners[ev] = fn; }},
+    dispatch(ev) {{ if (listeners[ev]) listeners[ev]({{ target: el }}); }},
+  }};
+  byId[id] = el;
+  return el;
+}};
+
+for (const id of [
+  'deep-dive-modal', 'dd-title', 'dd-meta', 'dd-citation-banner', 'dd-prose', 'dd-raw', 'dd-toggle-btn',
+  'experiment-modal', 'experiment-modal-title', 'ex-id', 'ex-app-id', 'ex-segment', 'ex-market',
+  'ex-window-days', 'ex-visitors', 'ex-clicks', 'ex-intent', 'ex-orders', 'ex-revenue',
+  'ex-watch-select', 'ex-watch-custom', 'ex-cluster-select', 'ex-cluster-custom',
+  'pm-watch-select', 'pm-watch-custom', 'pm-cluster-select', 'pm-cluster-custom',
+  'toast',
+]) {{
+  makeEl(id);
+}}
+
+globalThis.document = {{
+  activeElement: null,
+  getElementById: (id) => byId[id] || null,
+  querySelectorAll: () => [],
+  addEventListener: () => {{}},
+}};
+globalThis.window = {{ GuideDrawer: {{ isOpen: () => false }} }};
+
+const deepDiveResolvers = [];
+let deepDiveFetchCount = 0;
+let releaseWatchA = null;
+globalThis.fetch = (url) => {{
+  if (url.includes('/deep-dive')) {{
+    deepDiveFetchCount += 1;
+    return new Promise((resolve) => {{
+      deepDiveResolvers.push(() => resolve(new Response(JSON.stringify({{
+        cluster_title: 'First Cluster',
+        mode: 'deterministic',
+        score: 80,
+        verdict: 'BUILD',
+        markdown: '# First',
+        html: '<h1>First</h1>',
+        citation_audit: {{ passed: true, verified_count: 1, dropped_count: 0, dropped_reasons: [] }},
+      }}), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }})));
+    }});
+  }}
+  if (url.includes('/api/watches/watch-a/opportunities')) {{
+    return new Promise((resolve) => {{
+      releaseWatchA = () => resolve(new Response(JSON.stringify([
+        {{ cluster_slug: 'stale-a', title: 'Stale A', latest_score: 70 }},
+      ]), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }}));
+    }});
+  }}
+  if (url.includes('/api/watches/watch-b/opportunities')) {{
+    return Promise.resolve(new Response(JSON.stringify([
+      {{ cluster_slug: 'fresh-b', title: 'Fresh B', latest_score: 88 }},
+    ]), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }}));
+  }}
+  return Promise.resolve(new Response('[]', {{ status: 200, headers: {{ 'content-type': 'application/json' }} }}));
+}};
+
+const S = await import({json.dumps(STATE_PATH)});
+const M = await import({json.dumps(MODALS_PATH)});
+M.initModalBindings();
+
+// 1. Shared busy key 'deep-dive' blocks concurrent deep-dive for a DIFFERENT cluster
+S.state.selectedSlug = 'watch-a';
+const p1 = M.openDeepDiveModal('cluster-1', makeEl('btn-1'));
+const p2 = M.openDeepDiveModal('cluster-2', makeEl('btn-2'));
+const secondSettledImmediately = await Promise.race([
+  p2.then((v) => ({{ settled: true, val: v }})),
+  new Promise((r) => setTimeout(() => r({{ settled: false }}), 20)),
+]);
+const secondBlocked = secondSettledImmediately.settled && secondSettledImmediately.val === undefined;
+for (const release of deepDiveResolvers) release();
+await Promise.all([p1, p2]);
+
+// 2. Empty watches / empty clusters fallback clears stale custom inputs when desired is empty
+S.state.watches = [];
+S.state.selectedSlug = null;
+byId['ex-watch-custom'].value = 'stale-watch';
+byId['ex-cluster-custom'].value = 'stale-cluster';
+await M.openExperimentModal(null, null);
+const clearedCustomValues = {{
+  watchCustom: byId['ex-watch-custom'].value,
+  clusterCustom: byId['ex-cluster-custom'].value,
+  watchSelect: byId['ex-watch-select'].value,
+  clusterSelect: byId['ex-cluster-select'].value,
+}};
+
+// 3. Sequence guard drops slow watch-a response after fast switch to watch-b
+S.state.watches = [
+  {{ slug: 'watch-a', name: 'Watch A' }},
+  {{ slug: 'watch-b', name: 'Watch B' }},
+];
+S.state.selectedSlug = 'watch-a';
+S.state.opportunitiesByWatch = {{}};
+const openPromise = M.openExperimentModal(null, null);
+await new Promise((r) => setTimeout(r, 10));
+// Rapidly switch watch dropdown to watch-b while watch-a fetch is still pending
+byId['ex-watch-select'].value = 'watch-b';
+byId['ex-watch-select'].dispatch('change');
+await new Promise((r) => setTimeout(r, 10));
+// Now slow watch-a resolves AFTER watch-b has already populated #ex-cluster-select
+releaseWatchA();
+await openPromise;
+await new Promise((r) => setTimeout(r, 10));
+
+const finalClusterAfterRace = {{
+  clusterValue: byId['ex-cluster-select'].value,
+  clusterHasFreshB: byId['ex-cluster-select'].innerHTML.includes('fresh-b'),
+  clusterHasStaleA: byId['ex-cluster-select'].innerHTML.includes('stale-a'),
+}};
+
+console.log(JSON.stringify({{
+  deepDiveFetchCount,
+  secondBlocked,
+  clearedCustomValues,
+  finalClusterAfterRace,
+}}));
+process.exit(0);
+"""
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    res = json.loads(out)
+    assert res["deepDiveFetchCount"] == 1
+    assert res["secondBlocked"] is True
+    assert res["clearedCustomValues"] == {
+        "watchCustom": "",
+        "clusterCustom": "",
+        "watchSelect": "__custom__",
+        "clusterSelect": "__custom__",
+    }
+    assert res["finalClusterAfterRace"] == {
+        "clusterValue": "fresh-b",
+        "clusterHasFreshB": True,
+        "clusterHasStaleA": False,
+    }
+
+
+def test_report_prose_h2_scroll_margin_and_modal_custom_input_aria_labels():
+    css = (DASHBOARD_DIR / "dashboard.css").read_text(encoding="utf-8")
+    assert re.search(
+        r"\.prose\s+h2\s*\{[^}]*scroll-margin-top\s*:\s*calc\(\s*var\(--topbar-height\)\s*\+\s*var\(--space-4\)\s*\)",
+        css,
+    ), "dashboard.css must set .prose h2 scroll-margin-top using --topbar-height + --space-4 tokens"
+
+    html = DASHBOARD_HTML_PATH.read_text(encoding="utf-8")
+    for custom_id in (
+        "ex-watch-custom",
+        "ex-cluster-custom",
+        "pm-watch-custom",
+        "pm-cluster-custom",
+    ):
+        match = re.search(rf'<input[^>]*\bid="{custom_id}"[^>]*>', html)
+        assert match is not None, f"Missing #{custom_id} in dashboard.html"
+        assert re.search(r'\baria-label="[^"]+"', match.group(0)), (
+            f"#{custom_id} must declare a non-empty aria-label"
+        )
 

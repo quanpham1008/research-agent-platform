@@ -69,11 +69,7 @@ export function renderKPIs() {
   }
 
   let unackedAlerts = 0;
-  if (isFresh('alerts') && Array.isArray(state.alerts)) {
-    unackedAlerts = scopedAlerts(state.alerts, state.alertScope, state.selectedSlug).filter(
-      (a) => !a.acknowledged
-    ).length;
-  } else if (state.alertsSummary) {
+  if (state.alertsSummary && typeof state.alertsSummary === 'object') {
     if (state.alertScope === 'all' || !state.selectedSlug) {
       unackedAlerts = Number(state.alertsSummary.unacknowledged_total || 0);
     } else {
@@ -82,6 +78,10 @@ export function renderKPIs() {
         Number(byWatch[state.selectedSlug] || 0) +
         Number(state.alertsSummary.unacknowledged_global || 0);
     }
+  } else if (Array.isArray(state.alerts)) {
+    unackedAlerts = scopedAlerts(state.alerts, state.alertScope, state.selectedSlug).filter(
+      (a) => !a.acknowledged
+    ).length;
   }
   const alertsEl = document.getElementById('kpi-alerts');
   if (alertsEl) alertsEl.textContent = String(unackedAlerts);

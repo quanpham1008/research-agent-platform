@@ -54,6 +54,33 @@ def _format_timestamp(ts: Any) -> str | None:
     return None
 
 
+def _parse_timestamp_dt(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return _as_utc(value)
+    if isinstance(value, str) and value.strip():
+        try:
+            return _as_utc(datetime.fromisoformat(value.replace("Z", "+00:00")))
+        except ValueError:
+            return None
+    return None
+
+
+def _later_timestamp(current: Any, candidate: Any) -> Any:
+    if candidate is None:
+        return current
+    if current is None:
+        return candidate
+    cur_dt = _parse_timestamp_dt(current)
+    cand_dt = _parse_timestamp_dt(candidate)
+    if cur_dt is not None and cand_dt is not None:
+        return candidate if cand_dt > cur_dt else current
+    if cand_dt is not None:
+        return candidate
+    if cur_dt is not None:
+        return current
+    return candidate if str(candidate) > str(current) else current
+
+
 def _inject_dashboard_asset_versions(html: str) -> str:
     """Append ?v=<sha256[:8]> to existing /static/dashboard/* asset links only.
 
@@ -174,6 +201,81 @@ async def _fetch_report_summaries(
     return latest_raw
 
 
+async def _fetch_unack_alerts_summary(
+    db: AsyncIOMotorDatabase,
+) -> dict[str, Any]:
+    coll = getattr(db, "alerts", None)
+    if coll is None:
+        return {
+            "unacknowledged_total": 0,
+            "unacknowledged_by_watch": {},
+            "unacknowledged_global": 0,
+        }
+    by_watch: dict[str, int] = {}
+    global_count = 0
+    total = 0
+    if hasattr(coll, "aggregate"):
+        pipeline: list[dict[str, Any]] = [
+            {"$match": {"acknowledged": False}},
+            {"$group": {"_id": "$watch_slug", "count": {"$sum": 1}}},
+        ]
+        async for row in coll.aggregate(pipeline):
+            cnt = int(row.get("count") or 0)
+            if cnt <= 0:
+                continue
+            slug = row.get("_id")
+            if slug:
+                key = str(slug)
+                by_watch[key] = by_watch.get(key, 0) + cnt
+            else:
+                global_count += cnt
+            total += cnt
+    else:
+        async for doc in coll.find({"acknowledged": False}):
+            if doc.get("acknowledged"):
+                continue
+            slug = doc.get("watch_slug")
+            if slug:
+                key = str(slug)
+                by_watch[key] = by_watch.get(key, 0) + 1
+            else:
+                global_count += 1
+            total += 1
+    return {
+        "unacknowledged_total": total,
+        "unacknowledged_by_watch": by_watch,
+        "unacknowledged_global": global_count,
+    }
+
+
+async def _fetch_collection_summaries(
+    db: AsyncIOMotorDatabase,
+) -> dict[str, str | None]:
+    coll = getattr(db, "cursors", None)
+    if coll is None:
+        return {}
+    raw_latest: dict[str, Any] = {}
+    if hasattr(coll, "aggregate"):
+        pipeline: list[dict[str, Any]] = [
+            {"$match": {"last_ok_at": {"$ne": None}}},
+            {"$group": {"_id": "$watch_id", "last_ok_at": {"$max": "$last_ok_at"}}},
+        ]
+        async for row in coll.aggregate(pipeline):
+            watch_key = row.get("_id")
+            ts = row.get("last_ok_at")
+            if watch_key and ts is not None:
+                key = str(watch_key)
+                raw_latest[key] = _later_timestamp(raw_latest.get(key), ts)
+    else:
+        async for doc in coll.find({}):
+            watch_key = doc.get("watch_id")
+            ts = doc.get("last_ok_at")
+            if watch_key and ts is not None:
+                key = str(watch_key)
+                raw_latest[key] = _later_timestamp(raw_latest.get(key), ts)
+    return {k: _format_timestamp(v) for k, v in raw_latest.items()}
+
+
 async def _fetch_postmortems(
     gov_repo: GovernanceRepository,
     db: AsyncIOMotorDatabase,
@@ -208,20 +310,35 @@ async def dashboard_bootstrap(
         latest_cal,
         reviews,
         postmortems,
-        unacked_alerts,
+        alerts_summary,
         recent_jobs,
         cluster_summaries,
         report_summaries,
+        collection_summaries,
     ) = await asyncio.gather(
         corpus_repo.list_watches(active_only=False),
         corpus_repo.get_latest_scoring_calibration(),
         corpus_repo.list_opportunity_reviews(limit=500),
         _fetch_postmortems(gov_repo, db),
-        corpus_repo.list_alerts(unacknowledged_only=True, limit=200),
+        _fetch_unack_alerts_summary(db),
         corpus_repo.list_job_runs(limit=20),
         _fetch_cluster_summaries(db),
         _fetch_report_summaries(db),
+        _fetch_collection_summaries(db),
     )
+
+    collect_job_by_watch: dict[str, Any] = {}
+    collect_job_global: Any = None
+    for run in recent_jobs:
+        if run.job != "collect" or run.status not in ("done", "partial"):
+            continue
+        job_ts = run.finished_at or run.started_at
+        if run.watch_slug:
+            collect_job_by_watch[run.watch_slug] = _later_timestamp(
+                collect_job_by_watch.get(run.watch_slug), job_ts
+            )
+        else:
+            collect_job_global = _later_timestamp(collect_job_global, job_ts)
 
     watch_items: list[dict[str, Any]] = []
     for watch in watches:
@@ -231,6 +348,25 @@ async def dashboard_bootstrap(
         item["build_count"] = build_count
         item["has_report"] = watch.slug in report_summaries
         item["last_report_at"] = report_summaries.get(watch.slug)
+
+        last_collected_raw: Any = None
+        if watch.id:
+            last_collected_raw = _later_timestamp(
+                last_collected_raw, collection_summaries.get(str(watch.id))
+            )
+        last_collected_raw = _later_timestamp(
+            last_collected_raw, collection_summaries.get(watch.slug)
+        )
+        last_collected_raw = _later_timestamp(
+            last_collected_raw, collect_job_by_watch.get(watch.slug)
+        )
+        if watch.active and collect_job_global is not None:
+            last_collected_raw = _later_timestamp(
+                last_collected_raw, collect_job_global
+            )
+        last_collected_at = _format_timestamp(last_collected_raw)
+        item["has_collected"] = last_collected_at is not None
+        item["last_collected_at"] = last_collected_at
         watch_items.append(item)
 
     if latest_cal is None:
@@ -266,21 +402,6 @@ async def dashboard_bootstrap(
             and positive_count > 0
             and negative_count > 0
         ),
-    }
-
-    unacked_by_watch: dict[str, int] = {}
-    unacked_global = 0
-    for alert in unacked_alerts:
-        if alert.watch_slug:
-            unacked_by_watch[alert.watch_slug] = (
-                unacked_by_watch.get(alert.watch_slug, 0) + 1
-            )
-        else:
-            unacked_global += 1
-    alerts_summary = {
-        "unacknowledged_total": len(unacked_alerts),
-        "unacknowledged_by_watch": unacked_by_watch,
-        "unacknowledged_global": unacked_global,
     }
 
     cutoff = utcnow() - timedelta(minutes=STUCK_JOB_MINUTES)

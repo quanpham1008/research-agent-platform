@@ -150,7 +150,7 @@ export async function loadAlertsScreen({ force = false } = {}) {
 
   try {
     const [alerts, quotas] = await Promise.all([
-      api('/api/alerts?limit=100', {
+      api('/api/alerts?limit=200', {
         timeoutMs: TIMEOUTS.READ,
         abortKey: 'alerts-load',
       }),
@@ -189,7 +189,30 @@ export async function ackAlertAction(id, btn, { onAcknowledged } = {}) {
         timeoutMs: TIMEOUTS.WRITE,
       });
       const target = (state.alerts || []).find((a) => a && a._id === id);
-      if (target) target.acknowledged = true;
+      if (target && !target.acknowledged) {
+        target.acknowledged = true;
+        if (state.alertsSummary && typeof state.alertsSummary === 'object') {
+          state.alertsSummary.unacknowledged_total = Math.max(
+            0,
+            Number(state.alertsSummary.unacknowledged_total || 0) - 1
+          );
+          if (target.watch_slug) {
+            const byWatch = state.alertsSummary.unacknowledged_by_watch || {};
+            byWatch[target.watch_slug] = Math.max(
+              0,
+              Number(byWatch[target.watch_slug] || 0) - 1
+            );
+            state.alertsSummary.unacknowledged_by_watch = byWatch;
+          } else {
+            state.alertsSummary.unacknowledged_global = Math.max(
+              0,
+              Number(state.alertsSummary.unacknowledged_global || 0) - 1
+            );
+          }
+        }
+      } else if (target) {
+        target.acknowledged = true;
+      }
       renderAlertsScreen();
       toast('Đã đánh dấu cảnh báo là đã xem');
       if (typeof onAcknowledged === 'function') await onAcknowledged();
