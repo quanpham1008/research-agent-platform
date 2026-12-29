@@ -190,6 +190,93 @@ return {
     assert res["sparkFlat"]["path"].startswith("M")
 
 
+def test_growth_sort_breaks_null_ties_by_descending_latest_score():
+    res = _run_node("""
+const legacyOpps = [
+  { cluster_slug: 'low-null', title: 'Low', latest_score: 40, latest_verdict: 'REVIEW' },
+  { cluster_slug: 'high-null', title: 'High', latest_score: 88, latest_verdict: 'BUILD', growth_pct: null },
+  { cluster_slug: 'mid-null', title: 'Mid', latest_score: 65, latest_verdict: 'REVIEW', growth_pct: undefined },
+  { cluster_slug: 'has-growth', title: 'Has Growth', latest_score: 50, latest_verdict: 'REVIEW', growth_pct: 12 },
+];
+return L.filterOpportunities(legacyOpps, {}, { sort: 'growth' }).map(o => o.cluster_slug);
+""")
+    assert res == ["has-growth", "high-null", "mid-null", "low-null"]
+
+
+def test_modal_keydown_does_not_steal_tab_or_escape_when_guide_drawer_is_open():
+    script = f"""
+const listeners = {{}};
+let focusedEl = null;
+let modalOpen = true;
+const btn1 = {{
+  focus: () => {{ focusedEl = 'btn1'; }},
+  hasAttribute: () => false,
+  getAttribute: () => null,
+  getClientRects: () => [{{ width: 10, height: 10 }}],
+}};
+const dialog = {{
+  querySelectorAll: () => [btn1],
+  contains: () => false,
+}};
+const backdrop = {{
+  classList: {{
+    contains: (c) => (c === 'open' ? modalOpen : c === 'modal-backdrop'),
+    remove: (c) => {{ if (c === 'open') modalOpen = false; }},
+  }},
+  setAttribute: () => {{}},
+  querySelector: () => dialog,
+}};
+globalThis.document = {{
+  addEventListener: (ev, fn) => {{ listeners[ev] = fn; }},
+  querySelectorAll: () => (modalOpen ? [backdrop] : []),
+  activeElement: {{}},
+}};
+globalThis.window = {{ GuideDrawer: {{ isOpen: () => true }} }};
+
+const U = await import({json.dumps(UI_PATH)});
+U.initModals();
+
+let tabPrevented = false;
+listeners.keydown({{ key: 'Tab', shiftKey: false, preventDefault: () => {{ tabPrevented = true; }} }});
+let escPrevented = false;
+listeners.keydown({{ key: 'Escape', preventDefault: () => {{ escPrevented = true; }} }});
+const whileGuideOpen = {{ tabPrevented, escPrevented, focusedEl, modalOpen }};
+
+globalThis.window.GuideDrawer.isOpen = () => false;
+let tabPreventedClosed = false;
+listeners.keydown({{ key: 'Tab', shiftKey: false, preventDefault: () => {{ tabPreventedClosed = true; }} }});
+let escPreventedClosed = false;
+listeners.keydown({{ key: 'Escape', preventDefault: () => {{ escPreventedClosed = true; }} }});
+const afterGuideClosed = {{
+  tabPrevented: tabPreventedClosed,
+  escPrevented: escPreventedClosed,
+  focusedEl,
+  modalOpen,
+}};
+
+console.log(JSON.stringify({{ whileGuideOpen, afterGuideClosed }}));
+"""
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    res = json.loads(out)
+    assert res["whileGuideOpen"] == {
+        "tabPrevented": False,
+        "escPrevented": False,
+        "focusedEl": None,
+        "modalOpen": True,
+    }
+    assert res["afterGuideClosed"] == {
+        "tabPrevented": True,
+        "escPrevented": True,
+        "focusedEl": "btn1",
+        "modalOpen": False,
+    }
+
+
 def test_esc_and_code_spans_prevent_xss_and_handle_edge_values():
     res = _run_node("""
 return {

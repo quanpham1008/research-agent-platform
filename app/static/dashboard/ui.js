@@ -175,11 +175,11 @@ export function initModals() {
   document.addEventListener('keydown', (event) => {
     const topBackdrop = getTopOpenModal();
     if (!topBackdrop) return;
+    if (window.GuideDrawer && typeof window.GuideDrawer.isOpen === 'function' && window.GuideDrawer.isOpen()) {
+      return;
+    }
 
     if (event.key === 'Escape') {
-      if (window.GuideDrawer && typeof window.GuideDrawer.isOpen === 'function' && window.GuideDrawer.isOpen()) {
-        return;
-      }
       event.preventDefault();
       closeModal(topBackdrop);
       return;

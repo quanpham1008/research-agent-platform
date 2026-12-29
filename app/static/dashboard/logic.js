@@ -307,8 +307,9 @@ export function filterOpportunities(opportunities, reviewsByKey, filters = {}) {
 
   filtered.sort((a, b) => {
     if (sort === 'growth') {
-      const diff = numOrNegInf(b.growth_pct) - numOrNegInf(a.growth_pct);
-      if (diff !== 0) return diff;
+      const aVal = numOrNegInf(a.growth_pct);
+      const bVal = numOrNegInf(b.growth_pct);
+      if (aVal !== bVal) return bVal - aVal;
     } else if (sort === 'authors') {
       const diff = Number(b.unique_authors || 0) - Number(a.unique_authors || 0);
       if (diff !== 0) return diff;
@@ -316,7 +317,9 @@ export function filterOpportunities(opportunities, reviewsByKey, filters = {}) {
       const diff = Number(b.total_mentions || 0) - Number(a.total_mentions || 0);
       if (diff !== 0) return diff;
     }
-    return numOrNegInf(b.latest_score) - numOrNegInf(a.latest_score);
+    const aScore = numOrNegInf(a.latest_score);
+    const bScore = numOrNegInf(b.latest_score);
+    return aScore === bScore ? 0 : bScore - aScore;
   });
 
   return filtered;
