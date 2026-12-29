@@ -248,10 +248,25 @@ class ResearchMCPService:
         watch = await self.repo.get_watch_by_slug(watch_slug)
         watch_keys = [k for k in (watch.id, watch.slug) if k] if watch else [watch_slug]
 
-        items = await self.repo.search_items(watch_keys=watch_keys, limit=200)
+        comp_items = await self.repo.search_items(watch_keys=watch_keys, limit=200)
+        cluster_hashes = set(cluster.item_content_hashes or [])
+        if cluster_hashes:
+            cluster_items: list[ItemDoc] = []
+            item_cursor = self.db.items.find(
+                {
+                    "watch_ids": {"$in": watch_keys},
+                    "content_hash": {"$in": list(cluster_hashes)},
+                }
+            ).limit(200)
+            async for raw in item_cursor:
+                raw["_id"] = str(raw["_id"])
+                cluster_items.append(ItemDoc.model_validate(raw))
+        else:
+            cluster_items = comp_items
+
         items_by_hash: dict[str, ItemDoc] = {}
         items_by_id: dict[str, ItemDoc] = {}
-        for it in items:
+        for it in cluster_items:
             if it.content_hash:
                 items_by_hash[it.content_hash] = it
             if it.id:
@@ -292,7 +307,7 @@ class ResearchMCPService:
 
         # Fallback to verbatim excerpts from stored corpus reviews/posts when no extracted_pains exist
         if not quotes_with_sources:
-            for item in items:
+            for item in cluster_items:
                 if item.kind not in ("review", "comment", "post"):
                     continue
                 source_text = f"{item.title} {item.text}".strip()
@@ -309,7 +324,7 @@ class ResearchMCPService:
                         }
                     )
 
-        comp_profiles = build_competitor_profiles(items)
+        comp_profiles = build_competitor_profiles(comp_items)
         competitors = [
             {
                 "app_name": c.name,

@@ -503,3 +503,190 @@ async def test_mcp_service_list_portfolio_health_sanitized_and_tools_registered(
         "export_seo_brief",
         "list_portfolio_health",
     }.issubset(tool_names)
+
+
+@pytest.mark.asyncio
+async def test_persist_scored_clusters_stores_evidence_quotes_and_content_hashes():
+    from analysis.cluster import EvidenceQuote, PainCluster
+    from analysis.filter import PainSignal
+    from analysis.persistence_tracker import persist_scored_clusters, summarize_weekly_series
+    from analysis.scoring import AppVsWebVerdict, ReliabilityAudit, ScoredOpportunity
+    from persistence.models.corpus import WatchDoc
+
+    stored_clusters: list[dict] = []
+
+    class _FakeClusterColl:
+        async def find_one_and_update(self, flt, upd, upsert=False, return_document=None):
+            doc = dict(upd.get("$set", {}))
+            doc.update(upd.get("$setOnInsert", {}))
+            doc["_id"] = "cl-1"
+            stored_clusters.append(doc)
+            return doc
+
+    class _FakeMetricsColl:
+        async def update_one(self, *args, **kwargs):
+            return None
+
+    fake_db = type("DB", (), {"pain_clusters": _FakeClusterColl(), "cluster_metrics": _FakeMetricsColl()})()
+    watch = WatchDoc(id="w1", slug="finance", name="Finance", markets=["vn"])
+    sig = PainSignal(
+        item_id="i1", platform="app_store", market="vn", lang="vi", kind="review",
+        parent_id="app1", url="https://apps.apple.com/1", title="", excerpt="Mất hết dữ liệu sau khi đổi máy",
+        full_text="Mất hết dữ liệu sau khi đổi máy", author_hash="a1", published_at=None,
+        rating=1, likes=3, severity=5.0, wtp_signal="explicit", content_hash="hash-sync-1",
+    )
+    quote = EvidenceQuote(
+        item_id="i1", platform="app_store", market="vn", lang="vi", kind="review",
+        url="https://apps.apple.com/1", excerpt="Mất hết dữ liệu sau khi đổi máy",
+        rating=1, likes=3, wtp_signal="explicit", author_prefix="a1", published_at=None,
+    )
+    cl = PainCluster(
+        slug="sync-backup-data-loss", title="Mất dữ liệu & đồng bộ", description="Backup fail",
+        trend_query_en="backup", trend_query_vi="sao lưu", total_raw_mentions=5, capped_mentions=5,
+        unique_authors=4, platforms=["app_store"], markets=["vn"], weeks_active=2,
+        review_1_3_count=5, social_count=0, avg_severity=4.8, wtp_explicit_count=2,
+        wtp_implicit_count=1, platform_hint_counts={"mobile:offline": 3},
+        top_terms=["mất dữ liệu", "sao lưu"], top_quotes=[quote], signals=[sig],
+    )
+    opp = ScoredOpportunity(
+        cluster=cl, importance=8.0, satisfaction=5.0, odi_score=11.0,
+        freq_norm=0.7, wtp_norm=1.0, trend_norm=0.8, feasibility_norm=0.78,
+        total_score=74.5, verdict="BUILD",
+        app_vs_web=AppVsWebVerdict("MOBILE_APP", 6, 0, ["mobile:offline"], "mobile"),
+        reliability=ReliabilityAudit("HIGH", 78),
+    )
+
+    saved = await persist_scored_clusters(
+        fake_db, watch, [opp], {"sync-backup-data-loss": summarize_weekly_series(cl.slug, {"2026-W52": 5})}
+    )
+    assert len(saved) == 1
+    assert saved[0].item_content_hashes == ["hash-sync-1"]
+    assert len(saved[0].evidence_quotes) == 1
+    assert saved[0].evidence_quotes[0]["quote"] == "Mất hết dữ liệu sau khi đổi máy"
+    assert saved[0].confidence == "HIGH"
+    assert saved[0].reliability_score == 78
+    assert saved[0].platform_verdict == "MOBILE_APP"
+    assert saved[0].top_terms == ["mất dữ liệu", "sao lưu"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_hook_bank_isolates_quotes_by_cluster_and_falls_back_for_legacy_clusters():
+    from mcp_server.server import ResearchMCPService
+    from persistence.models.corpus import ExtractedPainDoc, ItemDoc, PersistentClusterDoc, WatchDoc
+
+    class _FakeCursor:
+        def __init__(self, rows):
+            self._rows = list(rows)
+
+        def sort(self, *args, **kwargs):
+            return self
+
+        def limit(self, n):
+            self._rows = self._rows[:n]
+            return self
+
+        def __aiter__(self):
+            self._iter = iter(self._rows)
+            return self
+
+        async def __anext__(self):
+            try:
+                return next(self._iter)
+            except StopIteration as exc:
+                raise StopAsyncIteration from exc
+
+    class _FakeColl:
+        def __init__(self, rows):
+            self.rows = list(rows)
+
+        async def find_one(self, flt, sort=None):
+            for r in self.rows:
+                if all(r.get(k) == v for k, v in flt.items()):
+                    return dict(r)
+            return None
+
+        def find(self, flt):
+            out = []
+            for r in self.rows:
+                ok = True
+                for k, v in flt.items():
+                    if isinstance(v, dict) and "$in" in v:
+                        val = r.get(k)
+                        if isinstance(val, list):
+                            if not any(x in v["$in"] for x in val):
+                                ok = False
+                        elif val not in v["$in"]:
+                            ok = False
+                    elif r.get(k) != v:
+                        ok = False
+                if ok:
+                    out.append(dict(r))
+            return _FakeCursor(out)
+
+    watch = WatchDoc(id="w1", slug="finance", name="Finance", markets=["vn"])
+    cl_sync = PersistentClusterDoc(
+        id="c1", watch_slug="finance", cluster_slug="sync-loss", title="Sync Loss",
+        item_content_hashes=["h-sync"],
+    )
+    cl_ads = PersistentClusterDoc(
+        id="c2", watch_slug="finance", cluster_slug="ads-pain", title="Ads Pain",
+        item_content_hashes=["h-ads"],
+    )
+    cl_legacy = PersistentClusterDoc(
+        id="c3", watch_slug="finance", cluster_slug="legacy-cluster", title="Legacy",
+        item_content_hashes=[],
+    )
+    items = [
+        ItemDoc(
+            id="i1", platform="app_store", platform_item_id="1", kind="review",
+            url="https://example.com/1", text="Đổi máy là mất hết dữ liệu cả năm rất bực",
+            market="vn", lang="vi", watch_ids=["w1"], content_hash="h-sync",
+        ).model_dump(by_alias=True),
+        ItemDoc(
+            id="i2", platform="google_play", platform_item_id="2", kind="review",
+            url="https://example.com/2", text="Mở app lên là quảng cáo che hết màn hình",
+            market="vn", lang="vi", watch_ids=["w1"], content_hash="h-ads",
+        ).model_dump(by_alias=True),
+    ]
+    pains = [
+        ExtractedPainDoc(
+            id="p1", content_hash="h-sync", model="gemini", item_id="i1",
+            platform="app_store", market="vn", lang="vi",
+            evidence_quote="Đổi máy là mất hết dữ liệu cả năm",
+        ).model_dump(by_alias=True),
+        ExtractedPainDoc(
+            id="p2", content_hash="h-ads", model="gemini", item_id="i2",
+            platform="google_play", market="vn", lang="vi",
+            evidence_quote="Mở app lên là quảng cáo che hết màn hình",
+        ).model_dump(by_alias=True),
+    ]
+    db = type(
+        "DB",
+        (),
+        {
+            "watches": _FakeColl([watch.model_dump(by_alias=True)]),
+            "pain_clusters": _FakeColl([
+                cl_sync.model_dump(by_alias=True),
+                cl_ads.model_dump(by_alias=True),
+                cl_legacy.model_dump(by_alias=True),
+            ]),
+            "items": _FakeColl(items),
+            "extracted_pains": _FakeColl(pains),
+            "validation_cache": _FakeColl([]),
+        },
+    )()
+
+    svc = ResearchMCPService(db, Settings(_env_file=None))  # type: ignore[arg-type]
+    sync_bank = await svc.export_viral_hook_bank("finance", "sync-loss", market="vn")
+    ads_bank = await svc.export_viral_hook_bank("finance", "ads-pain", market="vn")
+    legacy_bank = await svc.export_viral_hook_bank("finance", "legacy-cluster", market="vn")
+
+    sync_quotes = [q["quote"] for axis in sync_bank["axes"].values() for q in axis]
+    ads_quotes = [q["quote"] for axis in ads_bank["axes"].values() for q in axis]
+    legacy_quotes = [q["quote"] for axis in legacy_bank["axes"].values() for q in axis]
+
+    assert any("mất hết dữ liệu" in q for q in sync_quotes)
+    assert not any("quảng cáo" in q for q in sync_quotes)
+    assert any("quảng cáo" in q for q in ads_quotes)
+    assert not any("mất hết dữ liệu" in q for q in ads_quotes)
+    assert len(legacy_quotes) >= 1  # Legacy cluster without hashes still degrades cleanly

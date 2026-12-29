@@ -185,6 +185,25 @@ async def persist_scored_clusters(
     for opp in opportunities:
         cl: PainCluster = opp.cluster
         summary = summaries.get(cl.slug) or summarize_weekly_series(cl.slug, {})
+        evidence_quotes = [
+            {
+                "quote": q.excerpt,
+                "platform": q.platform,
+                "market": q.market,
+                "rating": q.rating,
+                "url": q.url,
+                "kind": q.kind,
+            }
+            for q in cl.top_quotes[:5]
+        ]
+        item_content_hashes = list(
+            dict.fromkeys(
+                s.content_hash for s in cl.signals if getattr(s, "content_hash", "")
+            )
+        )[:100]
+        confidence = opp.reliability.confidence if opp.reliability else None
+        reliability_score = opp.reliability.confidence_score if opp.reliability else None
+        platform_verdict = opp.app_vs_web.recommendation if opp.app_vs_web else None
         doc = PersistentClusterDoc(
             watch_slug=watch.slug,
             watch_id=watch.id,
@@ -210,6 +229,13 @@ async def persist_scored_clusters(
             },
             growth_pct=summary.growth_pct,
             trend_status=summary.trend_status,  # type: ignore[arg-type]
+            evidence_quotes=evidence_quotes,
+            item_content_hashes=item_content_hashes,
+            confidence=confidence,  # type: ignore[arg-type]
+            reliability_score=reliability_score,
+            platform_verdict=platform_verdict,
+            wtp_explicit_count=cl.wtp_explicit_count,
+            top_terms=list(cl.top_terms),
             updated_at=ts,
         )
         saved = await repo.upsert_persistent_cluster(doc)

@@ -191,6 +191,13 @@ class PersistentClusterDoc(BaseModel):
     trend_status: Literal[
         "emerging", "rising", "persistent", "steady", "declining", "spike"
     ] = "emerging"
+    evidence_quotes: list[dict[str, Any]] = Field(default_factory=list)
+    item_content_hashes: list[str] = Field(default_factory=list)
+    confidence: Literal["HIGH", "MEDIUM", "LOW"] | None = None
+    reliability_score: int | None = None
+    platform_verdict: str | None = None
+    wtp_explicit_count: int = 0
+    top_terms: list[str] = Field(default_factory=list)
     updated_at: datetime = Field(default_factory=utcnow)
 
     model_config = {"populate_by_name": True}
