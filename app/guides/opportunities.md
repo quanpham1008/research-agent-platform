@@ -28,8 +28,8 @@ Giai đoạn 2 của Research Desk: mỗi thẻ là một cụm nỗi đau (pain
 ## Chi phí & rủi ro
 
 - **Deep-Dive** gọi LLM qua AI gateway và có thể mất 1–3 phút; nút bị khoá trong lúc chạy.
-- **Thu thập** gọi các connector đã bật cho Watch (như App Store, Google Play, YouTube, Web qua Tavily/Firecrawl/Serper/SerpApi, V2EX, Hacker News, GitHub, RSS, và các nguồn opt-in như X API, Apify, Reddit, Bilibili nếu có cấu hình khóa) trong giới hạn `MAX_ITEMS_PER_CONNECTOR_RUN` và hạn mức quota kỳ.
-- **Phân tích** chạy bước trích xuất LLM khi `LLM_EXTRACT_ENABLED` bật (tối đa `MAX_LLM_CALLS_PER_RUN`, mặc định 40 lượt gọi mỗi lần chạy).
+- **Thu thập** gọi các connector đã bật cho Watch (nguồn mặc định theo thị trường như App Store, Google Play, YouTube, Web qua Tavily/Firecrawl/Serper/SerpApi, V2EX, Hacker News, RSS, cùng Bilibili cho thị trường `cn` khi bật cờ `ENABLE_BILIBILI=true` mà không cần API key; và các nguồn opt-in cần chọn thêm như GitHub, X API, Apify, Reddit khi đã cấu hình khóa) trong giới hạn `MAX_ITEMS_PER_CONNECTOR_RUN` và hạn mức quota kỳ.
+- **Phân tích** chạy bước trích xuất LLM khi `LLM_EXTRACT_ENABLED` bật, giới hạn tối đa `LLM_EXTRACT_MAX_ITEMS` (mặc định 150 bản ghi chưa cache mỗi lần chạy) xử lý theo lô `LLM_EXTRACT_BATCH_SIZE` (mặc định 8 bản ghi/lô).
 - Gắn nhãn HITL và mở ngăn kéo chi tiết cụm chỉ đọc/ghi cơ sở dữ liệu, không tốn phí LLM.
 
 ## Dành cho agent
