@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta, timezone
+import logging
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -19,6 +22,71 @@ from persistence.models.documents import utcnow
 from persistence.mongo import get_db
 
 router = APIRouter(prefix="/api", tags=["jobs"])
+logger = logging.getLogger(__name__)
+
+STUCK_JOB_MINUTES = 120
+SCOUT_CACHE_TTL = timedelta(hours=24)
+_INFLIGHT_JOBS: dict[tuple[str, str | None], dict[str, Any]] = {}
+
+
+def _as_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def get_inflight_jobs() -> list[dict[str, Any]]:
+    """Return a snapshot of currently running in-process jobs for dashboard bootstrap."""
+    return [dict(item) for item in _INFLIGHT_JOBS.values()]
+
+
+async def _ensure_not_running(
+    repo: CorpusRepository | None, job: str, watch: str | None
+) -> None:
+    key = (job, watch)
+    if key in _INFLIGHT_JOBS:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Job '{job}' for watch '{watch or 'all'}' is already running",
+        )
+    if repo is None or not hasattr(repo, "list_job_runs"):
+        return
+    now = utcnow()
+    cutoff = now - timedelta(minutes=STUCK_JOB_MINUTES)
+    runs = await repo.list_job_runs(limit=50)
+    for run in runs:
+        if run.status != "running" or run.job != job or run.watch_slug != watch:
+            continue
+        started_at = run.started_at
+        if isinstance(started_at, datetime) and _as_utc(started_at) > cutoff:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Job '{job}' for watch '{watch or 'all'}' is already running "
+                    f"(started {_as_utc(started_at).isoformat()})"
+                ),
+            )
+
+
+def _mark_inflight(job: str, watch: str | None) -> tuple[str, str | None]:
+    key = (job, watch)
+    _INFLIGHT_JOBS[key] = {
+        "job": job,
+        "watch_slug": watch,
+        "status": "running",
+        "started_at": utcnow().isoformat(),
+    }
+    return key
+
+
+async def _track_inflight(
+    key: tuple[str, str | None],
+    coro_fn: Callable[..., Awaitable[Any]],
+    *args: Any,
+    **kwargs: Any,
+) -> None:
+    try:
+        await coro_fn(*args, **kwargs)
+    finally:
+        _INFLIGHT_JOBS.pop(key, None)
 
 
 def get_jobs_settings() -> Settings:
@@ -50,7 +118,9 @@ async def trigger_collect(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Watch not found: {watch}",
         )
-    background_tasks.add_task(run_collect, settings, db, watch_slug=watch)
+    await _ensure_not_running(repo, "collect", watch)
+    key = _mark_inflight("collect", watch)
+    background_tasks.add_task(_track_inflight, key, run_collect, settings, db, watch_slug=watch)
     return {"status": "scheduled", "job": "collect", "watch": watch}
 
 
@@ -88,14 +158,17 @@ async def _run_analyze_job(
         else [w.slug for w in await repo.list_watches(active_only=True)]
     )
     for slug in slugs:
-        await run_discovery_analysis(
-            settings,
-            db,
-            watch_slug=slug,
-            run_trends=run_trends,
-            use_llm=use_llm,
-            output_path=f"reports/discovery-{slug}.md",
-        )
+        try:
+            await run_discovery_analysis(
+                settings,
+                db,
+                watch_slug=slug,
+                run_trends=run_trends,
+                use_llm=use_llm,
+                output_path=f"reports/discovery-{slug}.md",
+            )
+        except Exception:
+            logger.exception("Discovery analysis failed for watch=%s; continuing", slug)
     await evaluate_and_dispatch_alerts(settings, db, watch_slug=watch_slug)
 
 
@@ -114,7 +187,11 @@ async def trigger_analyze(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Watch not found: {watch}",
         )
+    await _ensure_not_running(repo, "analyze", watch)
+    key = _mark_inflight("analyze", watch)
     background_tasks.add_task(
+        _track_inflight,
+        key,
         _run_analyze_job,
         settings,
         db,
@@ -130,10 +207,18 @@ async def trigger_cleanup(
     background_tasks: BackgroundTasks,
     settings: Annotated[Settings, Depends(get_jobs_settings)],
     db: Annotated[AsyncIOMotorDatabase, Depends(get_jobs_db)],
+    repo: Annotated[CorpusRepository, Depends(get_jobs_repo)],
     older_than_days: int | None = Query(default=None, ge=1, le=3650),
 ) -> dict:
+    await _ensure_not_running(repo, "cleanup", None)
+    key = _mark_inflight("cleanup", None)
     background_tasks.add_task(
-        run_retention_cleanup, settings, db, older_than_days=older_than_days
+        _track_inflight,
+        key,
+        run_retention_cleanup,
+        settings,
+        db,
+        older_than_days=older_than_days,
     )
     return {
         "status": "scheduled",
@@ -142,40 +227,92 @@ async def trigger_cleanup(
     }
 
 
+def _niche_keywords_dict(niche: Any) -> dict[str, list[str]]:
+    return {
+        "vi": [niche.vi_keyword] if niche.vi_keyword else [],
+        "en": [niche.en_keyword] if niche.en_keyword else [],
+        "zh": [niche.zh_keyword] if niche.zh_keyword else [],
+    }
+
+
 @router.post("/jobs/scout")
 async def trigger_scout(
     settings: Annotated[Settings, Depends(get_jobs_settings)],
+    db: Annotated[AsyncIOMotorDatabase, Depends(get_jobs_db)],
     mode: Literal["broad", "blue-ocean"] = Query(default="blue-ocean"),
+    refresh: bool = Query(default=False),
 ) -> dict:
-    if mode == "broad":
-        scores = await scout_best_niche(settings)
-        return {
-            "mode": mode,
-            "niches": [
-                {
-                    "slug": s.niche.slug,
-                    "name": s.niche.name,
-                    "score": s.scout_score,
-                    "apps_found": s.apps_found,
-                    "dissatisfaction_pct": s.dissatisfaction_pct,
+    cache_key = f"niche_scout:{mode}"
+    now = utcnow()
+    has_cache = db is not None and hasattr(db, "validation_cache")
+
+    if not refresh and has_cache:
+        cached_doc = await db.validation_cache.find_one({"cache_key": cache_key})
+        if cached_doc:
+            exp = cached_doc.get("expires_at")
+            if isinstance(exp, datetime) and _as_utc(exp) > now:
+                cached_at = cached_doc.get("cached_at")
+                if isinstance(cached_at, datetime):
+                    cached_at_str: str | None = _as_utc(cached_at).isoformat()
+                else:
+                    cached_at_str = cached_at if isinstance(cached_at, str) else None
+                return {
+                    "mode": mode,
+                    "cached": True,
+                    "cached_at": cached_at_str,
+                    "niches": list(cached_doc.get("niches") or []),
                 }
-                for s in scores
-            ],
-        }
-    scores = await scout_underserved_niches(settings)
-    return {
-        "mode": mode,
-        "niches": [
+
+    if mode == "broad":
+        scores = await scout_best_niche(settings, db=db)
+        niches = [
             {
                 "slug": s.niche.slug,
                 "name": s.niche.name,
+                "description": s.niche.description,
+                "keywords": _niche_keywords_dict(s.niche),
+                "score": s.scout_score,
+                "apps_found": s.apps_found,
+                "dissatisfaction_pct": s.dissatisfaction_pct,
+            }
+            for s in scores
+        ]
+    else:
+        scores = await scout_underserved_niches(settings, db=db)
+        niches = [
+            {
+                "slug": s.niche.slug,
+                "name": s.niche.name,
+                "description": s.niche.description,
+                "keywords": _niche_keywords_dict(s.niche),
                 "score": s.blue_ocean_score,
                 "apps_found": s.apps_found,
                 "max_app_ratings": s.max_app_ratings,
                 "dissatisfaction_pct": s.dissatisfaction_pct,
             }
             for s in scores
-        ],
+        ]
+
+    if has_cache:
+        await db.validation_cache.update_one(
+            {"cache_key": cache_key},
+            {
+                "$set": {
+                    "cache_key": cache_key,
+                    "mode": mode,
+                    "niches": niches,
+                    "cached_at": now,
+                    "expires_at": now + SCOUT_CACHE_TTL,
+                }
+            },
+            upsert=True,
+        )
+
+    return {
+        "mode": mode,
+        "cached": False,
+        "cached_at": now.isoformat(),
+        "niches": niches,
     }
 
 

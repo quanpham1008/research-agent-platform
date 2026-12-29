@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from analysis.deep_dive import run_deep_dive
@@ -17,6 +18,7 @@ from persistence.models.corpus import Market, SeedApp, WatchDoc, WatchKeywords
 from persistence.mongo import get_db
 
 router = APIRouter(prefix="/api/watches", tags=["watches"])
+logger = logging.getLogger(__name__)
 
 
 class WatchCreate(BaseModel):
@@ -52,9 +54,35 @@ def get_corpus_repo(
     return CorpusRepository(get_db(settings))
 
 
+async def _expand_watch_keywords_bg(
+    slug: str,
+    name: str,
+    description: str,
+    markets: list[Market],
+    base_keywords: WatchKeywords,
+    settings: Settings,
+    repo: CorpusRepository,
+) -> None:
+    try:
+        keywords, expanded = await expand_watch_keywords(
+            name, description, markets, base_keywords, settings
+        )
+        if expanded:
+            await repo.update_watch(
+                slug,
+                {
+                    "keywords": keywords.model_dump(),
+                    "keywords_expanded": True,
+                },
+            )
+    except Exception as exc:
+        logger.warning("Background watch keyword expansion failed for %s: %s", slug, exc)
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_watch(
     body: WatchCreate,
+    background_tasks: BackgroundTasks,
     settings: Annotated[Settings, Depends(get_watch_settings)],
     repo: Annotated[CorpusRepository, Depends(get_corpus_repo)],
 ) -> dict:
@@ -63,9 +91,6 @@ async def create_watch(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Watch slug already exists: {body.slug}",
         )
-    keywords, expanded = await expand_watch_keywords(
-        body.name, body.description, body.markets, body.keywords, settings
-    )
     sources = (
         body.sources
         if body.sources is not None
@@ -76,8 +101,8 @@ async def create_watch(
         name=body.name,
         description=body.description,
         markets=body.markets,
-        keywords=keywords,
-        keywords_expanded=expanded,
+        keywords=body.keywords,
+        keywords_expanded=False,
         seed_apps=body.seed_apps,
         sources=sources,
         rss_feeds=body.rss_feeds,
@@ -87,6 +112,17 @@ async def create_watch(
         created = await repo.create_watch(doc)
     except DuplicateWatchError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if settings.llm_enabled:
+        background_tasks.add_task(
+            _expand_watch_keywords_bg,
+            created.slug,
+            created.name,
+            created.description,
+            created.markets,
+            created.keywords,
+            settings,
+            repo,
+        )
     return created.model_dump(by_alias=True, mode="json")
 
 
@@ -142,9 +178,9 @@ async def get_watch_report(
         "watch_slug": slug,
         "generated_at": doc.get("generated_at").isoformat() if doc.get("generated_at") else None,
         "extraction_mode": doc.get("extraction_mode"),
-        "total_items": doc.get("total_items", 0),
-        "pain_signal_count": doc.get("pain_signal_count", 0),
-        "opportunity_count": doc.get("opportunity_count", 0),
+        "total_items": int(doc.get("total_items") or 0),
+        "pain_signal_count": int(doc.get("pain_signal_count") or 0),
+        "opportunity_count": int(doc.get("opportunity_count") or 0),
         "markdown": doc.get("markdown", ""),
         # Same safe renderer as the guides (raw HTML escaped) so the dashboard can show formatted text.
         "html": render_untrusted_html(doc.get("markdown") or ""),
@@ -219,5 +255,6 @@ async def create_watch_deep_dive(
             "dropped_reasons": res.citation_audit.dropped_reasons,
         },
         "markdown": res.markdown,
+        "html": render_untrusted_html(res.markdown),
         "generated_at": res.generated_at.isoformat(),
     }
