@@ -16,6 +16,12 @@ function currentWatch() {
   return (state.watches || []).find((w) => w.slug === state.selectedSlug) || null;
 }
 
+function selectedOpportunities() {
+  if (!state.selectedSlug) return [];
+  const list = state.opportunitiesByWatch[state.selectedSlug];
+  return Array.isArray(list) ? list : [];
+}
+
 export function renderKPIs() {
   const watchesEl = document.getElementById('kpi-watches');
   if (!watchesEl) return;
@@ -30,10 +36,14 @@ export function renderKPIs() {
       : 'Chưa chọn watch';
   }
 
-  const opps = state.opportunities || [];
+  const cachedOpps = state.selectedSlug
+    ? state.opportunitiesByWatch[state.selectedSlug]
+    : null;
+  const hasLoadedOpps = Array.isArray(cachedOpps);
+  const opps = hasLoadedOpps ? cachedOpps : [];
   const watch = currentWatch();
-  const oppCount = opps.length || Number(watch?.opportunity_count || 0);
-  const builds = opps.length
+  const oppCount = hasLoadedOpps ? opps.length : Number(watch?.opportunity_count || 0);
+  const builds = hasLoadedOpps
     ? opps.filter((o) => o && o.latest_verdict === 'BUILD').length
     : Number(watch?.build_count || 0);
 
@@ -59,7 +69,7 @@ export function renderKPIs() {
   }
 
   let unackedAlerts = 0;
-  if (state.alerts && state.alerts.length) {
+  if (isFresh('alerts') && Array.isArray(state.alerts)) {
     unackedAlerts = scopedAlerts(state.alerts, state.alertScope, state.selectedSlug).filter(
       (a) => !a.acknowledged
     ).length;
@@ -86,9 +96,10 @@ export function renderStepper() {
   const box = document.getElementById('opp-stepper');
   if (!box) return;
   const watch = currentWatch();
+  const opps = selectedOpportunities();
   const stage = computeWatchStage(
     watch,
-    state.opportunities,
+    opps,
     state.reviewsByKey,
     state.runningJobs
   );
@@ -227,7 +238,8 @@ export function renderOpportunityList() {
     return;
   }
 
-  if (!state.opportunities.length) {
+  const opps = selectedOpportunities();
+  if (!opps.length) {
     box.innerHTML = `
       <div class="card empty-state">
         <div>Watch <b>${esc(state.selectedSlug)}</b> chưa có cụm cơ hội nào. Hãy chạy <b>Thu thập</b> rồi chạy <b>Phân tích</b>.</div>
@@ -240,7 +252,7 @@ export function renderOpportunityList() {
     return;
   }
 
-  const filtered = filterOpportunities(state.opportunities, state.reviewsByKey, {
+  const filtered = filterOpportunities(opps, state.reviewsByKey, {
     ...state.oppFilters,
     watchSlug: state.selectedSlug,
   });
@@ -248,7 +260,7 @@ export function renderOpportunityList() {
   if (!filtered.length) {
     box.innerHTML = `
       <div class="card empty-state">
-        <div>Không có cụm cơ hội nào khớp bộ lọc hiện tại (${state.opportunities.length} cụm tổng cộng).</div>
+        <div>Không có cụm cơ hội nào khớp bộ lọc hiện tại (${opps.length} cụm tổng cộng).</div>
         <button class="btn sm" type="button" data-action="reset-opp-filters">Xóa bộ lọc</button>
       </div>
     `;
@@ -344,6 +356,7 @@ export function resetOpportunityFilters() {
 
 export async function loadOpportunitiesScreen({ force = false } = {}) {
   const slug = state.selectedSlug;
+  state.opportunities = selectedOpportunities();
   renderStepper();
   renderKPIs();
   renderOpportunityFilters();

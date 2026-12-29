@@ -1,7 +1,7 @@
 /* Research Desk ES module entrypoint: bootstrap, hash router, lazy screen loader & delegated events. */
 
 import { api, TIMEOUTS } from './api.js';
-import { state, invalidate } from './state.js';
+import { state, isFresh, invalidate } from './state.js';
 import { scopedAlerts } from './logic.js';
 import { esc, initModals, withBusy, toast, setErrorBanner } from './ui.js';
 import { updateRunningJobs, syncJobPoller } from './jobs-poller.js';
@@ -58,6 +58,12 @@ import {
 
 const SCREENS = ['scout', 'opportunities', 'report', 'portfolio', 'alerts', 'weights'];
 
+function syncSelectedOpportunities() {
+  state.opportunities = state.selectedSlug
+    ? state.opportunitiesByWatch[state.selectedSlug] || []
+    : [];
+}
+
 function renderWatchSelect() {
   const select = document.getElementById('watch-select');
   if (!select) return;
@@ -88,6 +94,7 @@ function renderNavBadges() {
       oppBadge.className = 'nav-badge is-ok';
       oppBadge.hidden = false;
     } else {
+      oppBadge.textContent = '';
       oppBadge.hidden = true;
     }
   }
@@ -95,7 +102,7 @@ function renderNavBadges() {
   const alertBadge = document.getElementById('nav-badge-alerts');
   if (alertBadge) {
     let unread = 0;
-    if (state.alerts && state.alerts.length) {
+    if (isFresh('alerts') && Array.isArray(state.alerts)) {
       unread = scopedAlerts(state.alerts, 'all', null).filter((a) => !a.acknowledged).length;
     } else if (state.alertsSummary) {
       unread = Number(state.alertsSummary.unacknowledged_total || 0);
@@ -105,6 +112,7 @@ function renderNavBadges() {
       alertBadge.className = 'nav-badge is-alert';
       alertBadge.hidden = false;
     } else {
+      alertBadge.textContent = '';
       alertBadge.hidden = true;
     }
   }
@@ -139,6 +147,7 @@ function applyBootstrap(data) {
   if (!state.selectedSlug && state.watches.length > 0) {
     state.selectedSlug = state.watches[0].slug;
   }
+  syncSelectedOpportunities();
 
   updateRunningJobs(data.running_jobs || []);
   syncJobPoller({ onJobFinished: handleJobsFinished });
@@ -221,6 +230,7 @@ async function showScreen(rawId, { force = false } = {}) {
 async function selectWatch(slug) {
   if (!slug) return;
   state.selectedSlug = slug;
+  syncSelectedOpportunities();
   closeClusterDetailDrawer();
   renderWatchSelect();
   renderNavBadges();
@@ -241,7 +251,9 @@ async function selectWatch(slug) {
 
 async function handleJobsFinished() {
   invalidate('all');
+  state.opportunitiesByWatch = {};
   state.clusterDetailsByKey = {};
+  syncSelectedOpportunities();
   await loadBootstrap();
   await loadActiveScreen({ force: true });
 }
@@ -249,7 +261,9 @@ async function handleJobsFinished() {
 async function refreshActive(btn) {
   return withBusy('refresh', btn, async () => {
     invalidate('all');
+    state.opportunitiesByWatch = {};
     state.clusterDetailsByKey = {};
+    syncSelectedOpportunities();
     await loadBootstrap();
     await loadActiveScreen({ force: true });
     toast('Đã làm mới dữ liệu');
@@ -317,6 +331,8 @@ async function handleDelegatedClick(event) {
       await toggleWatchActiveAction(d.slug || '', d.active === 'true', btn, {
         onChanged: async () => {
           invalidate('all');
+          state.opportunitiesByWatch = {};
+          syncSelectedOpportunities();
           await loadBootstrap();
           renderScoutScreen();
         },
@@ -326,8 +342,11 @@ async function handleDelegatedClick(event) {
     case 'select-watch-and-open':
       if (d.slug) {
         state.selectedSlug = d.slug;
+        syncSelectedOpportunities();
+        closeClusterDetailDrawer();
         renderWatchSelect();
         renderNavBadges();
+        renderKPIs();
         await showScreen('opportunities');
       }
       break;
@@ -353,7 +372,9 @@ async function handleDelegatedClick(event) {
       await submitWatchForm(btn, {
         onSaved: async (slug, mode) => {
           invalidate('all');
+          state.opportunitiesByWatch = {};
           if (mode === 'create') state.selectedSlug = slug;
+          syncSelectedOpportunities();
           await loadBootstrap();
           await loadActiveScreen({ force: true });
         },
@@ -414,6 +435,7 @@ async function handleDelegatedClick(event) {
     case 'drawer-deep-dive':
       await openDeepDiveModal(d.cluster || '', btn, {
         onBeforeOpen: closeClusterDetailDrawer,
+        focusTrigger: null,
       });
       break;
 
@@ -424,7 +446,7 @@ async function handleDelegatedClick(event) {
           watch_slug: d.watch || state.selectedSlug || '',
           cluster_slug: d.cluster || '',
         },
-        btn
+        null
       );
       break;
 

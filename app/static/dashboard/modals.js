@@ -264,7 +264,11 @@ export async function copyDeepDiveMarkdown() {
   }
 }
 
-export async function openDeepDiveModal(clusterSlug, btn, { onBeforeOpen } = {}) {
+export async function openDeepDiveModal(
+  clusterSlug,
+  btn,
+  { onBeforeOpen, focusTrigger } = {}
+) {
   if (!state.selectedSlug || !clusterSlug) return false;
   return withBusy(`deep-dive:${clusterSlug}`, btn, async () => {
     toast('Đang chạy Deep-Dive & kiểm trích dẫn (có thể mất tới 1–3 phút)...');
@@ -312,7 +316,9 @@ export async function openDeepDiveModal(clusterSlug, btn, { onBeforeOpen } = {})
       }
       syncDeepDiveView();
       if (typeof onBeforeOpen === 'function') onBeforeOpen();
-      openModal('deep-dive-modal', btn);
+      const modalTrigger =
+        focusTrigger !== undefined ? focusTrigger : onBeforeOpen ? null : btn;
+      openModal('deep-dive-modal', modalTrigger);
       return true;
     } catch (err) {
       toast(`Lỗi Deep-Dive: ${err && err.message ? err.message : String(err)}`);

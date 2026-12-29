@@ -16,6 +16,10 @@ LOGIC_PATH = (DASHBOARD_DIR / "logic.js").as_uri()
 STATE_PATH = (DASHBOARD_DIR / "state.js").as_uri()
 API_PATH = (DASHBOARD_DIR / "api.js").as_uri()
 UI_PATH = (DASHBOARD_DIR / "ui.js").as_uri()
+OPPS_SCREEN_PATH = (DASHBOARD_DIR / "screens" / "opportunities.js").as_uri()
+DETAIL_DRAWER_PATH = (DASHBOARD_DIR / "detail-drawer.js").as_uri()
+MODALS_PATH = (DASHBOARD_DIR / "modals.js").as_uri()
+MAIN_PATH = (DASHBOARD_DIR / "main.js").as_uri()
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 
 
@@ -334,6 +338,458 @@ def test_dashboard_css_uses_only_style_b_tokens_with_no_raw_hex():
     lower = css.lower()
     for banned in ("indigo", "violet", "purple"):
         assert banned not in lower
+
+
+def test_dashboard_css_enforces_hidden_attribute_over_display_rules():
+    css = (DASHBOARD_DIR / "dashboard.css").read_text(encoding="utf-8")
+    assert re.search(
+        r"\[hidden\]\s*\{[^}]*display\s*:\s*none\s*!important\s*;?",
+        css,
+        re.IGNORECASE,
+    ), "dashboard.css must declare [hidden] { display: none !important; } so author display rules cannot defeat hidden"
+
+
+def test_all_dashboard_js_modules_pass_node_syntax_check():
+    js_files = sorted(DASHBOARD_DIR.rglob("*.js"))
+    assert len(js_files) >= 12
+    for path in js_files:
+        proc = subprocess.run(
+            ["node", "--check", str(path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"node --check failed for {path}: {proc.stderr}"
+
+
+def test_opportunities_kpis_and_stepper_ignore_stale_watch_and_stale_alerts():
+    script = f"""
+const elements = {{}};
+const makeEl = (id) => {{
+  const el = {{ id, textContent: '', innerHTML: '', hidden: false }};
+  elements[id] = el;
+  return el;
+}};
+for (const id of [
+  'kpi-watches', 'kpi-watch-selected', 'kpi-opps', 'kpi-builds',
+  'kpi-reviews', 'kpi-cal-method', 'kpi-alerts', 'kpi-alerts-scope', 'opp-stepper',
+]) {{
+  makeEl(id);
+}}
+globalThis.document = {{
+  getElementById: (id) => elements[id] || null,
+}};
+
+const S = await import({json.dumps(STATE_PATH)});
+const O = await import({json.dumps(OPPS_SCREEN_PATH)});
+
+S.state.watches = [
+  {{ slug: 'watch-a', name: 'A', active: true, opportunity_count: 2, build_count: 1, has_report: true }},
+  {{ slug: 'watch-b', name: 'B', active: true, opportunity_count: 0, build_count: 0, has_collected: false, has_report: false }},
+];
+S.state.opportunitiesByWatch = {{
+  'watch-a': [
+    {{ cluster_slug: 'c1', title: 'C1', latest_verdict: 'BUILD', latest_score: 80 }},
+    {{ cluster_slug: 'c2', title: 'C2', latest_verdict: 'REVIEW', latest_score: 60 }},
+  ],
+}};
+// Simulate stale state.opportunities left over from watch-a after switching to watch-b
+S.state.opportunities = S.state.opportunitiesByWatch['watch-a'];
+S.state.selectedSlug = 'watch-b';
+S.state.alertScope = 'watch';
+S.state.alerts = [{{ _id: 'a1', watch_slug: 'watch-b', acknowledged: false }}];
+S.state.alertsSummary = {{
+  unacknowledged_total: 4,
+  unacknowledged_by_watch: {{ 'watch-b': 2 }},
+  unacknowledged_global: 1,
+}};
+
+O.renderKPIs();
+O.renderStepper();
+const switchedToB = {{
+  opps: elements['kpi-opps'].textContent,
+  builds: elements['kpi-builds'].textContent,
+  alertsStaleList: elements['kpi-alerts'].textContent,
+  stepperHasCollectCta: elements['opp-stepper'].innerHTML.includes('Bắt đầu Thu thập'),
+  stepperShowsStep4: elements['opp-stepper'].innerHTML.includes('1 cụm BUILD'),
+}};
+
+// Once alerts are marked fresh, state.alerts is authoritative
+S.markLoaded('alerts');
+O.renderKPIs();
+const afterAlertsLoaded = elements['kpi-alerts'].textContent;
+
+// After invalidation + bootstrap refresh, fresh alertsSummary overrides stale state.alerts
+S.invalidate('alerts');
+S.state.alertsSummary = {{
+  unacknowledged_total: 6,
+  unacknowledged_by_watch: {{ 'watch-b': 4 }},
+  unacknowledged_global: 1,
+}};
+O.renderKPIs();
+const afterAlertsInvalidated = elements['kpi-alerts'].textContent;
+
+console.log(JSON.stringify({{ switchedToB, afterAlertsLoaded, afterAlertsInvalidated }}));
+"""
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    res = json.loads(out)
+    assert res["switchedToB"] == {
+        "opps": "0",
+        "builds": "0 BUILD",
+        "alertsStaleList": "3",
+        "stepperHasCollectCta": True,
+        "stepperShowsStep4": False,
+    }
+    assert res["afterAlertsLoaded"] == "1"
+    assert res["afterAlertsInvalidated"] == "5"
+
+
+def test_detail_drawer_retry_and_modal_launch_restore_focus_to_visible_card_button():
+    script = f"""
+const makeClassList = (initial = []) => {{
+  const set = new Set(initial);
+  return {{
+    add: (...c) => c.forEach((x) => set.add(x)),
+    remove: (...c) => c.forEach((x) => set.delete(x)),
+    contains: (c) => set.has(c),
+  }};
+}};
+
+let activeEl = null;
+const makeEl = (tag, id = '') => {{
+  const attrs = {{}};
+  const el = {{
+    tagName: tag.toUpperCase(),
+    id,
+    className: '',
+    classList: makeClassList(),
+    hidden: false,
+    disabled: false,
+    isConnected: true,
+    style: {{}},
+    textContent: '',
+    innerHTML: '',
+    children: [],
+    dataset: {{}},
+    append(...nodes) {{
+      this.children.push(...nodes);
+    }},
+    setAttribute(k, v) {{
+      attrs[k] = String(v);
+      if (k === 'id') this.id = String(v);
+    }},
+    getAttribute(k) {{
+      return k in attrs ? attrs[k] : null;
+    }},
+    hasAttribute(k) {{
+      return k in attrs;
+    }},
+    removeAttribute(k) {{
+      delete attrs[k];
+    }},
+    addEventListener() {{}},
+    querySelector() {{
+      return null;
+    }},
+    querySelectorAll() {{
+      return [];
+    }},
+    getClientRects() {{
+      return [{{ width: 10, height: 10 }}];
+    }},
+    focus() {{
+      activeEl = this;
+    }},
+  }};
+  return el;
+}};
+
+const byId = {{}};
+const modalCloseBtn = makeEl('button', 'dd-close-btn');
+const ddDialog = makeEl('div', 'dd-dialog');
+ddDialog.querySelectorAll = () => [modalCloseBtn];
+const ddModal = makeEl('div', 'deep-dive-modal');
+ddModal.classList.add('modal-backdrop');
+ddModal.querySelector = (sel) => (sel === '[role="dialog"]' ? ddDialog : null);
+byId['deep-dive-modal'] = ddModal;
+for (const id of ['dd-title', 'dd-meta', 'dd-citation-banner', 'dd-prose', 'dd-raw', 'dd-toggle-btn', 'toast']) {{
+  byId[id] = makeEl('div', id);
+}}
+const expCloseBtn = makeEl('button', 'exp-close-btn');
+const expDialog = makeEl('div', 'exp-dialog');
+expDialog.querySelectorAll = () => [expCloseBtn];
+const expModal = makeEl('div', 'experiment-modal');
+expModal.classList.add('modal-backdrop');
+expModal.querySelector = (sel) => (sel === '[role="dialog"]' ? expDialog : null);
+byId['experiment-modal'] = expModal;
+
+const docEl = makeEl('html');
+const body = makeEl('body');
+
+globalThis.document = {{
+  documentElement: docEl,
+  body,
+  get activeElement() {{
+    return activeEl;
+  }},
+  createElement: (tag) => makeEl(tag),
+  getElementById: (id) => byId[id] || null,
+  addEventListener: () => {{}},
+  querySelector: () => null,
+  querySelectorAll: () => [],
+}};
+globalThis.window = {{ GuideDrawer: {{ isOpen: () => false }} }};
+
+let clusterCalls = 0;
+globalThis.fetch = async (url) => {{
+  if (url.includes('/clusters/')) {{
+    clusterCalls += 1;
+    if (clusterCalls === 1) {{
+      return new Response(JSON.stringify({{ detail: 'temporary failure' }}), {{
+        status: 500,
+        headers: {{ 'content-type': 'application/json' }},
+      }});
+    }}
+    return new Response(JSON.stringify({{
+      cluster: {{ cluster_slug: 'c1', title: 'Cluster 1', latest_score: 80, latest_verdict: 'BUILD' }},
+      weekly_metrics: [],
+    }}), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
+  }}
+  if (url.includes('/deep-dive')) {{
+    return new Response(JSON.stringify({{
+      cluster_title: 'Cluster 1',
+      mode: 'deterministic',
+      score: 80,
+      verdict: 'BUILD',
+      markdown: '# Report',
+      html: '<h1>Report</h1>',
+      citation_audit: {{ passed: true, verified_count: 1, dropped_count: 0, dropped_reasons: [] }},
+    }}), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
+  }}
+  return new Response('[]', {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
+}};
+
+const S = await import({json.dumps(STATE_PATH)});
+const D = await import({json.dumps(DETAIL_DRAWER_PATH)});
+const M = await import({json.dumps(MODALS_PATH)});
+const U = await import({json.dumps(UI_PATH)});
+
+S.state.selectedSlug = 'finance';
+
+const cardBtn = makeEl('button', 'card-detail-btn');
+const retryBtn = makeEl('button', 'drawer-retry-btn');
+const drawerDdBtn = makeEl('button', 'drawer-dd-btn');
+const directDdBtn = makeEl('button', 'card-dd-btn');
+
+// 1. Open drawer from cardBtn (first fetch fails)
+await D.openClusterDetailDrawer('finance', 'c1', cardBtn);
+// 2. Click retry inside open drawer (must NOT overwrite lastFocus with transient retryBtn)
+retryBtn.isConnected = false;
+await D.openClusterDetailDrawer('finance', 'c1', retryBtn);
+D.closeClusterDetailDrawer();
+const focusAfterRetryClose = activeEl?.id;
+
+// 3. Re-open drawer from cardBtn, then launch Deep-Dive via drawer button with onBeforeOpen + focusTrigger: null
+await D.openClusterDetailDrawer('finance', 'c1', cardBtn);
+await M.openDeepDiveModal('c1', drawerDdBtn, {{
+  onBeforeOpen: D.closeClusterDetailDrawer,
+  focusTrigger: null,
+}});
+U.closeModal('deep-dive-modal');
+const focusAfterDrawerDeepDive = activeEl?.id;
+
+// 4. Re-open drawer from cardBtn, launch Deep-Dive with onBeforeOpen only (default null focusTrigger)
+await D.openClusterDetailDrawer('finance', 'c1', cardBtn);
+await M.openDeepDiveModal('c1', drawerDdBtn, {{
+  onBeforeOpen: D.closeClusterDetailDrawer,
+}});
+U.closeModal('deep-dive-modal');
+const focusAfterDrawerDeepDiveDefault = activeEl?.id;
+
+// 5. Launch Deep-Dive directly from card button (no onBeforeOpen) -> returns focus to directDdBtn
+await M.openDeepDiveModal('c1', directDdBtn);
+U.closeModal('deep-dive-modal');
+const focusAfterDirectDeepDive = activeEl?.id;
+
+// 6. Re-open drawer from cardBtn, close drawer then open experiment modal with null trigger -> returns focus to cardBtn
+await D.openClusterDetailDrawer('finance', 'c1', cardBtn);
+D.closeClusterDetailDrawer();
+U.openModal('experiment-modal', null);
+U.closeModal('experiment-modal');
+const focusAfterDrawerExperiment = activeEl?.id;
+
+console.log(JSON.stringify({{
+  focusAfterRetryClose,
+  focusAfterDrawerDeepDive,
+  focusAfterDrawerDeepDiveDefault,
+  focusAfterDirectDeepDive,
+  focusAfterDrawerExperiment,
+}}));
+process.exit(0);
+"""
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    res = json.loads(out)
+    assert res == {
+        "focusAfterRetryClose": "card-detail-btn",
+        "focusAfterDrawerDeepDive": "card-detail-btn",
+        "focusAfterDrawerDeepDiveDefault": "card-detail-btn",
+        "focusAfterDirectDeepDive": "card-dd-btn",
+        "focusAfterDrawerExperiment": "card-detail-btn",
+    }
+
+
+def test_main_js_nav_badges_clear_hidden_text_and_respect_alerts_freshness():
+    script = f"""
+const byId = {{}};
+const makeEl = (id) => {{
+  const el = {{
+    id,
+    textContent: '0',
+    innerHTML: '',
+    className: '',
+    hidden: false,
+    disabled: false,
+    style: {{}},
+    dataset: {{}},
+    value: '',
+    addEventListener() {{}},
+    setAttribute() {{}},
+    removeAttribute() {{}},
+    closest() {{ return null; }},
+  }};
+  byId[id] = el;
+  return el;
+}};
+
+for (const id of [
+  'watch-select', 'job-status-pill', 'nav-badge-opportunities', 'nav-badge-alerts',
+  'error-banner', 'toast', 'weights-box', 'btn-calibrate', 'calibrate-hint',
+  'cleanup-desc', 'btn-cleanup',
+  'kpi-watches', 'kpi-watch-selected', 'kpi-opps', 'kpi-builds',
+  'kpi-reviews', 'kpi-cal-method', 'kpi-alerts', 'kpi-alerts-scope',
+  'opp-stepper', 'opp-filters', 'tab-opportunities', 'tab-alerts',
+  'screen-scout', 'screen-opportunities', 'screen-report', 'screen-portfolio', 'screen-alerts', 'screen-weights',
+]) {{
+  makeEl(id);
+}}
+
+const docListeners = {{}};
+globalThis.document = {{
+  hidden: false,
+  getElementById: (id) => byId[id] || null,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  addEventListener: (ev, fn) => {{
+    if (!docListeners[ev]) docListeners[ev] = [];
+    docListeners[ev].push(fn);
+  }},
+}};
+globalThis.window = {{
+  addEventListener: () => {{}},
+  GuideDrawer: {{ attach: () => {{}}, isOpen: () => false }},
+}};
+globalThis.location = {{ hash: '#weights' }};
+globalThis.history = {{ replaceState: () => {{}} }};
+
+let bootstrapAlertsTotal = 0;
+let bootstrapBuildCount = 0;
+globalThis.fetch = async (url) => {{
+  if (url.includes('/api/dashboard/bootstrap')) {{
+    return new Response(JSON.stringify({{
+      watches: [{{ slug: 'w1', name: 'W1', active: true, markets: ['vn'], opportunity_count: bootstrapBuildCount, build_count: bootstrapBuildCount }}],
+      available_sources: ['app_store'],
+      calibration: {{ method: 'default_prior', weights: {{ odi: 0.3, wtp: 0.25, freq: 0.2, trend: 0.15, feasibility: 0.1 }}, sample_count: 0 }},
+      calibration_readiness: {{ positive_count: 0, negative_count: 0, total_decisive: 0, min_required: 6, ready: false }},
+      alerts_summary: {{ unacknowledged_total: bootstrapAlertsTotal, unacknowledged_by_watch: {{ w1: bootstrapAlertsTotal }}, unacknowledged_global: 0 }},
+      finops_status: {{ configured: false }},
+      retention_days: 180,
+      running_jobs: [],
+    }}), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
+  }}
+  return new Response('[]', {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
+}};
+
+const S = await import({json.dumps(STATE_PATH)});
+await import({json.dumps(MAIN_PATH)});
+await new Promise((r) => setTimeout(r, 30));
+
+const initialHiddenBadges = {{
+  oppHidden: byId['nav-badge-opportunities'].hidden,
+  oppText: byId['nav-badge-opportunities'].textContent,
+  alertHidden: byId['nav-badge-alerts'].hidden,
+  alertText: byId['nav-badge-alerts'].textContent,
+}};
+
+// Simulate stale state.alerts from an earlier Alerts visit, then clicking Refresh after new alerts arrived
+S.state.alerts = [{{ _id: 'old-1', watch_slug: 'w1', acknowledged: false }}];
+S.markLoaded('alerts');
+bootstrapAlertsTotal = 4;
+bootstrapBuildCount = 2;
+
+const refreshBtn = {{
+  disabled: false,
+  isConnected: true,
+  dataset: {{ action: 'refresh' }},
+  setAttribute() {{}},
+  removeAttribute() {{}},
+  closest(sel) {{ return sel === '[data-action]' ? this : null; }},
+}};
+for (const fn of docListeners.click || []) {{
+  fn({{ target: refreshBtn }});
+}}
+await new Promise((r) => setTimeout(r, 50));
+
+const afterRefresh = {{
+  oppHidden: byId['nav-badge-opportunities'].hidden,
+  oppText: byId['nav-badge-opportunities'].textContent,
+  alertHidden: byId['nav-badge-alerts'].hidden,
+  alertText: byId['nav-badge-alerts'].textContent,
+  kpiAlerts: byId['kpi-alerts'].textContent,
+  kpiOpps: byId['kpi-opps'].textContent,
+}};
+
+console.log(JSON.stringify({{ initialHiddenBadges, afterRefresh }}));
+process.exit(0);
+"""
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    res = json.loads(out)
+    assert res["initialHiddenBadges"] == {
+        "oppHidden": True,
+        "oppText": "",
+        "alertHidden": True,
+        "alertText": "",
+    }
+    assert res["afterRefresh"] == {
+        "oppHidden": False,
+        "oppText": "2",
+        "alertHidden": False,
+        "alertText": "4",
+        "kpiAlerts": "4",
+        "kpiOpps": "2",
+    }
+
+    main_src = (DASHBOARD_DIR / "main.js").read_text(encoding="utf-8")
+    assert "focusTrigger: null" in main_src
+    assert re.search(
+        r"case\s+'drawer-new-experiment':[\s\S]*?closeClusterDetailDrawer\(\);[\s\S]*?openExperimentModal\([\s\S]*?,\s*null\s*\)",
+        main_src,
+    )
+
 
 
 def test_api_timeouts_error_formatting_and_abort_by_key():

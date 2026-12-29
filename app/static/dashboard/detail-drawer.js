@@ -293,7 +293,9 @@ export async function openClusterDetailDrawer(watchSlug, clusterSlug, triggerEl)
   if (!watchSlug || !clusterSlug) return;
   buildDrawer();
 
-  lastFocus = triggerEl || document.activeElement;
+  if (!isDetailDrawerOpen()) {
+    lastFocus = triggerEl || document.activeElement;
+  }
   scrim.hidden = false;
   document.documentElement.classList.add('drawer-open');
   drawer.classList.add('open');
