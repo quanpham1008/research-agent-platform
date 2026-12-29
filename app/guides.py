@@ -61,6 +61,7 @@ def render_html(markdown: str) -> str:
     return _MD.render(markdown)
 
 
+@lru_cache(maxsize=32)
 def render_untrusted_html(markdown: str) -> str:
     """Render markdown that contains scraped/third-party text (e.g. discovery reports)."""
     return _MD_UNTRUSTED.render(markdown)

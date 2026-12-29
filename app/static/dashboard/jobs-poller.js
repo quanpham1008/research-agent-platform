@@ -17,7 +17,7 @@ const JOB_LABELS = {
 
 let pollTimer = null;
 let pollGeneration = 0;
-let activePollGen = 0;
+let activePollGen = -1;
 let onFinishedCallback = null;
 let visibilityBound = false;
 
@@ -84,7 +84,7 @@ export function renderJobPill() {
 
 export function updateRunningJobs(jobs) {
   pollGeneration += 1;
-  activePollGen = 0;
+  activePollGen = -1;
   abortRequest('jobs-poll');
   state.runningJobs = dedupeRunning(jobs);
   renderJobPill();
@@ -162,7 +162,7 @@ async function pollOnce() {
     }
   } finally {
     if (activePollGen === gen) {
-      activePollGen = 0;
+      activePollGen = -1;
     }
   }
 }

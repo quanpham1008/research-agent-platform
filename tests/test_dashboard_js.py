@@ -1326,3 +1326,230 @@ def test_report_prose_h2_scroll_margin_and_modal_custom_input_aria_labels():
             f"#{custom_id} must declare a non-empty aria-label"
         )
 
+
+def test_detail_drawer_collapses_older_weekly_metrics_and_shows_legacy_quote_hint():
+    script = f"""
+const makeClassList = (initial = []) => {{
+  const set = new Set(initial);
+  return {{
+    add: (...c) => c.forEach((x) => set.add(x)),
+    remove: (...c) => c.forEach((x) => set.delete(x)),
+    contains: (c) => set.has(c),
+  }};
+}};
+const created = [];
+const makeEl = (tag) => {{
+  const el = {{
+    tagName: tag.toUpperCase(),
+    id: '',
+    className: '',
+    classList: makeClassList(),
+    hidden: false,
+    isConnected: true,
+    textContent: '',
+    innerHTML: '',
+    children: [],
+    append(...nodes) {{ this.children.push(...nodes); }},
+    setAttribute() {{}},
+    addEventListener() {{}},
+    querySelectorAll() {{ return []; }},
+    focus() {{}},
+  }};
+  created.push(el);
+  return el;
+}};
+
+const docEl = makeEl('html');
+const body = makeEl('body');
+globalThis.document = {{
+  documentElement: docEl,
+  body,
+  activeElement: null,
+  createElement: (tag) => makeEl(tag),
+  getElementById: () => null,
+  addEventListener: () => {{}},
+  querySelector: () => null,
+  querySelectorAll: () => [],
+}};
+globalThis.window = {{ GuideDrawer: {{ isOpen: () => false }} }};
+
+const twelveWeeks = Array.from({{ length: 12 }}, (_, i) => ({{
+  week: `2026-W${{String(i + 1).padStart(2, '0')}}`,
+  mentions: i + 2,
+  unique_authors: i + 1,
+  score: 50 + i,
+}}));
+const sixWeeks = twelveWeeks.slice(0, 6);
+
+globalThis.fetch = async (url) => {{
+  if (url.includes('/clusters/many-weeks')) {{
+    return new Response(JSON.stringify({{
+      cluster: {{
+        cluster_slug: 'many-weeks',
+        title: 'Many Weeks Cluster',
+        description: 'Recurring sync pain',
+        latest_score: 76.5,
+        latest_verdict: 'BUILD',
+        trend_status: 'rising',
+        weeks_active: 12,
+        growth_pct: 32,
+        unique_authors: 45,
+        total_mentions: 88,
+        platforms: ['app_store'],
+        markets: ['vn'],
+        feature_snapshot: {{ odi: 0.8, wtp: 0.7, freq: 0.65, trend: 0.75, feasibility: 0.85 }},
+        evidence_quotes: [],
+        top_terms: ['sao lưu', 'đồng bộ'],
+      }},
+      weekly_metrics: twelveWeeks,
+    }}), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
+  }}
+  return new Response(JSON.stringify({{
+    cluster: {{
+      cluster_slug: 'few-weeks',
+      title: 'Few Weeks Cluster',
+      latest_score: 62,
+      latest_verdict: 'REVIEW',
+      evidence_quotes: [{{ quote: 'Real quote', platform: 'app_store' }}],
+    }},
+    weekly_metrics: sixWeeks,
+  }}), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
+}};
+
+const D = await import({json.dumps(DETAIL_DRAWER_PATH)});
+await D.openClusterDetailDrawer('finance', 'many-weeks', null);
+const detailBody = created.find((el) => el.className === 'detail-body');
+const htmlMany = detailBody.innerHTML;
+
+await D.openClusterDetailDrawer('finance', 'few-weeks', null);
+const htmlFew = detailBody.innerHTML;
+
+console.log(JSON.stringify({{ htmlMany, htmlFew }}));
+process.exit(0);
+"""
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    res = json.loads(out)
+    html_many = res["htmlMany"]
+    html_few = res["htmlFew"]
+
+    # Full 12-week sparkline points
+    assert html_many.count("<circle ") == 12
+
+    # Collapsible older-weeks details element with exact count (12 - 8 = 4)
+    assert '<details class="weekly-more">' in html_many
+    assert "<summary>Xem thêm 4 tuần trước đó</summary>" in html_many
+
+    before_details, after_details = html_many.split('<details class="weekly-more">', 1)
+    assert "<code>2026-W12</code>" in before_details
+    assert "<code>2026-W05</code>" in before_details
+    assert "<code>2026-W04</code>" not in before_details
+    assert "<code>2026-W04</code>" in after_details
+    assert "<code>2026-W01</code>" in after_details
+
+    # 6-week cluster has no collapsible details
+    assert '<details class="weekly-more">' not in html_few
+    assert "2026-W06" in html_few
+    assert "2026-W01" in html_few
+
+    # Legacy 0-quote helpful hint
+    assert (
+        "Cụm này được phân tích trước bản cập nhật lưu trích dẫn — bấm Phân tích lại hoặc Deep-Dive để xem đầy đủ trích dẫn."
+        in html_many
+    )
+
+    # Above-the-fold section ordering
+    idx_weekly = html_many.index("Xu hướng theo tuần")
+    idx_scores = html_many.index("5 trục chấm điểm thành phần")
+    idx_quotes = html_many.index("Trích dẫn nguyên văn")
+    idx_terms = html_many.index("Từ khóa nổi bật")
+    assert idx_weekly < idx_scores < idx_quotes < idx_terms
+
+
+def test_dashboard_css_polish_rules_jobs_poller_sentinel_and_alerts_quota_unit():
+    css = (DASHBOARD_DIR / "dashboard.css").read_text(encoding="utf-8")
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b", css)
+    assert re.search(
+        r"td\s+\.pill\s*,\s*\.meta-row\s+\.pill\s*\{[^}]*white-space\s*:\s*nowrap",
+        css,
+    )
+    assert re.search(
+        r"\.detail-body:focus\s*,\s*\.guide-body:focus\s*\{[^}]*outline\s*:\s*none",
+        css,
+    )
+    assert re.search(r"\.weekly-more\s*\{[^}]*margin-top\s*:\s*8px", css)
+    assert re.search(
+        r"\.weekly-more\s+summary\s*\{[^}]*color\s*:\s*var\(--accent-ink\)",
+        css,
+    )
+
+    # Verify jobs-poller does NOT collide activePollGen with initial pollGeneration === 0
+    poller_script = f"""
+const byId = {{
+  'job-status-pill': {{ hidden: true, innerHTML: '' }},
+  'toast': {{ textContent: '', style: {{}} }},
+}};
+globalThis.document = {{
+  hidden: false,
+  getElementById: (id) => byId[id] || null,
+  addEventListener: () => {{}},
+}};
+let tickCb = null;
+globalThis.setInterval = (fn) => {{ tickCb = fn; return 1; }};
+globalThis.clearInterval = () => {{ tickCb = null; }};
+
+let pollFetches = 0;
+globalThis.fetch = async () => {{
+  pollFetches += 1;
+  return new Response(JSON.stringify([
+    {{ job: 'collect', watch_slug: 'w0', status: 'running', started_at: new Date().toISOString() }},
+  ]), {{ status: 200, headers: {{ 'content-type': 'application/json' }} }});
+}};
+
+const S = await import({json.dumps(STATE_PATH)});
+const P = await import({json.dumps(JOBS_POLLER_PATH)});
+
+// Populate state.runningJobs directly without calling updateRunningJobs (pollGeneration stays 0)
+S.state.runningJobs = [{{ job: 'collect', watch_slug: 'w0', status: 'running', started_at: new Date().toISOString() }}];
+P.syncJobPoller();
+tickCb();
+await new Promise((r) => setTimeout(r, 20));
+console.log(JSON.stringify({{ pollFetches }}));
+process.exit(0);
+"""
+    poller_out = subprocess.run(
+        ["node", "--input-type=module", "-e", poller_script],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert json.loads(poller_out) == {"pollFetches": 1}
+
+    # Verify alerts screen displays connector-supplied limit & unit from /api/quota
+    alerts_script = f"""
+const byId = {{ 'tab-alerts': {{ innerHTML: '', querySelectorAll: () => [] }} }};
+globalThis.document = {{ getElementById: (id) => byId[id] || null }};
+const S = await import({json.dumps(STATE_PATH)});
+const A = await import({json.dumps(ALERTS_SCREEN_PATH)});
+S.state.alerts = [];
+S.state.quotas = [
+  {{ connector: 'x_api', period: '2026-12', units_used: 160, calls: 4, limit: 1600, unit: 'post_read', exhausted: false }},
+  {{ connector: 'apify', period: '2026-12', units_used: 20, calls: 20, limit: 25, unit: 'actor_run', exhausted: false }},
+];
+A.renderAlertsScreen();
+console.log(JSON.stringify({{ html: byId['tab-alerts'].innerHTML }}));
+"""
+    alerts_out = subprocess.run(
+        ["node", "--input-type=module", "-e", alerts_script],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    alerts_html = json.loads(alerts_out)["html"]
+    assert "160 / 1600 post_read (10%)" in alerts_html
+    assert "20 / 25 actor_run (80%)" in alerts_html
+

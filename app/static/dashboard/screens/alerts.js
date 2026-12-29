@@ -37,7 +37,11 @@ export function renderAlertsScreen() {
   const quotaRows = (state.quotas || [])
     .map((q) => {
       const { pct, limit, tone, label } = quotaStatusAndPct(q);
-      const usageText = limit > 0 ? `${Number(q.units_used || 0)} / ${limit} (${pct}%)` : `${Number(q.units_used || 0)} (không giới hạn cứng)`;
+      const unitSuffix = q.unit ? ` ${q.unit}` : '';
+      const usageText =
+        limit > 0
+          ? `${Number(q.units_used || 0)} / ${limit}${unitSuffix} (${pct}%)`
+          : `${Number(q.units_used || 0)}${unitSuffix} (không giới hạn cứng)`;
       return `
         <tr>
           <td><code>${esc(q.connector)}</code></td>

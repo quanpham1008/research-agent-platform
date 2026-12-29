@@ -121,6 +121,34 @@ export function closeClusterDetailDrawer() {
   lastFocus = null;
 }
 
+const RECENT_WEEKLY_LIMIT = 8;
+
+function renderWeeklyTableRows(items) {
+  return items
+    .map(
+      (m) => `
+      <tr>
+        <td class="nowrap"><code>${esc(m.week)}</code></td>
+        <td class="num">${Number(m.mentions || 0)}</td>
+        <td class="num">${Number(m.unique_authors || 0)}</td>
+        <td class="num">${m.score !== null && m.score !== undefined ? Number(m.score).toFixed(1) : '—'}</td>
+      </tr>
+    `
+    )
+    .join('');
+}
+
+function renderWeeklyTable(items) {
+  return `
+    <div class="table-wrap" style="margin-top:8px;">
+      <table>
+        <thead><tr><th>Tuần</th><th class="num">Mentions</th><th class="num">Tác giả</th><th class="num">Điểm</th></tr></thead>
+        <tbody>${renderWeeklyTableRows(items)}</tbody>
+      </table>
+    </div>
+  `;
+}
+
 function renderSparklineSection(weeklyMetrics) {
   const list = Array.isArray(weeklyMetrics) ? weeklyMetrics : [];
   if (!list.length) {
@@ -134,20 +162,17 @@ function renderSparklineSection(weeklyMetrics) {
     )
     .join('');
 
-  const rows = list
-    .slice()
-    .reverse()
-    .map(
-      (m) => `
-      <tr>
-        <td class="nowrap"><code>${esc(m.week)}</code></td>
-        <td class="num">${Number(m.mentions || 0)}</td>
-        <td class="num">${Number(m.unique_authors || 0)}</td>
-        <td class="num">${m.score !== null && m.score !== undefined ? Number(m.score).toFixed(1) : '—'}</td>
-      </tr>
+  const reversed = list.slice().reverse();
+  const recent = reversed.slice(0, RECENT_WEEKLY_LIMIT);
+  const older = reversed.slice(RECENT_WEEKLY_LIMIT);
+  const olderHtml = older.length
+    ? `
+      <details class="weekly-more">
+        <summary>Xem thêm ${older.length} tuần trước đó</summary>
+        ${renderWeeklyTable(older)}
+      </details>
     `
-    )
-    .join('');
+    : '';
 
   return `
     <div class="sparkline">
@@ -157,12 +182,8 @@ function renderSparklineSection(weeklyMetrics) {
         ${circles}
       </svg>
     </div>
-    <div class="table-wrap" style="margin-top:8px;">
-      <table>
-        <thead><tr><th>Tuần</th><th class="num">Mentions</th><th class="num">Tác giả</th><th class="num">Điểm</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-    </div>
+    ${renderWeeklyTable(recent)}
+    ${olderHtml}
   `;
 }
 
@@ -197,7 +218,7 @@ function renderScoreBars(featureSnapshot) {
 function renderQuotes(quotes) {
   const list = Array.isArray(quotes) ? quotes.filter((q) => q && q.quote) : [];
   if (!list.length) {
-    return '<p class="muted">Chưa có trích dẫn nguyên văn được lưu cho cụm này.</p>';
+    return '<p class="muted">Cụm này được phân tích trước bản cập nhật lưu trích dẫn — bấm Phân tích lại hoặc Deep-Dive để xem đầy đủ trích dẫn.</p>';
   }
   return `
     <div class="quote-list">

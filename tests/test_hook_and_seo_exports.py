@@ -690,3 +690,95 @@ async def test_mcp_hook_bank_isolates_quotes_by_cluster_and_falls_back_for_legac
     assert any("quảng cáo" in q for q in ads_quotes)
     assert not any("mất hết dữ liệu" in q for q in ads_quotes)
     assert len(legacy_quotes) >= 1  # Legacy cluster without hashes still degrades cleanly
+
+
+@pytest.mark.asyncio
+async def test_mcp_gather_cluster_evidence_falls_back_to_cluster_evidence_quotes_after_scrub():
+    db = _FakeDB()
+    scrubbed_at = datetime(2026, 12, 20, tzinfo=timezone.utc)
+    saved_quote = "Mới mở app lên là ép mua gói trả phí hàng tháng rất phiền"
+
+    db.watches.docs.append(
+        WatchDoc(
+            id="w-scrub",
+            slug="vn-scrubbed",
+            name="VN Scrubbed",
+            markets=["vn"],
+            sources=["app_store"],
+            active=True,
+        ).model_dump(by_alias=True)
+    )
+    db.pain_clusters.docs.append(
+        PersistentClusterDoc(
+            id="c-scrub",
+            watch_slug="vn-scrubbed",
+            cluster_slug="paywall-scrubbed",
+            title="Aggressive Paywall",
+            description="Users complain about upfront paywall",
+            item_content_hashes=["hash-scrubbed-1"],
+            evidence_quotes=[
+                {
+                    "quote": saved_quote,
+                    "url": "https://apps.apple.com/vn/review/99",
+                    "platform": "app_store",
+                },
+                {
+                    "quote": "   ",
+                    "url": "https://apps.apple.com/vn/review/empty",
+                    "platform": "app_store",
+                },
+            ],
+        ).model_dump(by_alias=True)
+    )
+    # Item raw text has been scrubbed by 180-day retention cleanup
+    db.items.docs.append(
+        ItemDoc(
+            id="item-scrubbed-1",
+            platform="app_store",
+            platform_item_id="rev-99",
+            kind="review",
+            url="https://apps.apple.com/vn/review/99",
+            title="",
+            text="",
+            lang="vi",
+            market="vn",
+            watch_ids=["w-scrub"],
+            content_hash="hash-scrubbed-1",
+            raw_text_scrubbed_at=scrubbed_at,
+        ).model_dump(by_alias=True)
+    )
+    db.extracted_pains.docs.append(
+        ExtractedPainDoc(
+            id="ep-scrubbed-1",
+            content_hash="hash-scrubbed-1",
+            model="test-model",
+            item_id="item-scrubbed-1",
+            platform="app_store",
+            market="vn",
+            lang="vi",
+            is_pain_point=True,
+            evidence_quote=saved_quote,
+        ).model_dump(by_alias=True)
+    )
+
+    svc = ResearchMCPService(db, Settings(_env_file=None))  # type: ignore[arg-type]
+    _, quotes_with_sources, _, _ = await svc._gather_cluster_evidence(
+        "vn-scrubbed", "paywall-scrubbed"
+    )
+    assert quotes_with_sources == [
+        {
+            "quote": saved_quote,
+            "source_text": saved_quote,
+            "source_url": "https://apps.apple.com/vn/review/99",
+            "platform": "app_store",
+            "persona": "",
+            "jtbd": "",
+        }
+    ]
+
+    hook_bank = await svc.export_viral_hook_bank("vn-scrubbed", "paywall-scrubbed", market="vn")
+    exported_quotes = [q["quote"] for axis in hook_bank["axes"].values() for q in axis]
+    assert saved_quote in exported_quotes
+
+    seo_brief = await svc.export_seo_brief("vn-scrubbed", "paywall-scrubbed")
+    assert any(q["quote"] == saved_quote for q in seo_brief["verified_quotes"])

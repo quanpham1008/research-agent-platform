@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
-
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
+from starlette.middleware.gzip import GZipMiddleware
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.governance import router as governance_router
 from app.api.guides import router as guides_router
@@ -40,7 +43,38 @@ async def lifespan(app: FastAPI):
     await close_client()
 
 
+class VersionedStaticCacheMiddleware:
+    """Add immutable Cache-Control headers on 200 OK /static/* responses with ?v=."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path") or ""
+        if not path.startswith("/static/"):
+            await self.app(scope, receive, send)
+            return
+        query_bytes = scope.get("query_string") or b""
+        qs = parse_qs(query_bytes.decode("latin-1"), keep_blank_values=False)
+        if not qs.get("v"):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_cache(message: Message) -> None:
+            if message["type"] == "http.response.start" and message.get("status") == 200:
+                headers = MutableHeaders(scope=message)
+                headers["cache-control"] = "public, max-age=31536000, immutable"
+            await send(message)
+
+        await self.app(scope, receive, send_with_cache)
+
+
 app = FastAPI(title="Research Agent Platform", lifespan=lifespan)
+app.add_middleware(VersionedStaticCacheMiddleware)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
     CloudflareAccessMiddleware,
     team_domain=get_settings().cf_access_team_domain,

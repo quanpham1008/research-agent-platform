@@ -324,6 +324,25 @@ class ResearchMCPService:
                         }
                     )
 
+        # Fallback to cluster.evidence_quotes when raw corpus text was scrubbed (e.g. 180-day retention)
+        if not quotes_with_sources and cluster.evidence_quotes:
+            for q in cluster.evidence_quotes:
+                if not isinstance(q, dict):
+                    continue
+                quote_str = str(q.get("quote") or "").strip()
+                if not quote_str:
+                    continue
+                quotes_with_sources.append(
+                    {
+                        "quote": quote_str,
+                        "source_text": quote_str,
+                        "source_url": str(q.get("url") or ""),
+                        "platform": str(q.get("platform") or ""),
+                        "persona": "",
+                        "jtbd": "",
+                    }
+                )
+
         comp_profiles = build_competitor_profiles(comp_items)
         competitors = [
             {

@@ -20,7 +20,6 @@ from connectors.registry import build_default_registry
 from governance.posthog_client import PostHogFinopsClient
 from governance.supabase_finops_client import SupabaseFinopsClient
 from persistence.corpus_repository import CorpusRepository
-from persistence.governance_repository import GovernanceRepository
 from persistence.models.documents import utcnow
 from persistence.mongo import get_db
 
@@ -276,13 +275,45 @@ async def _fetch_collection_summaries(
     return {k: _format_timestamp(v) for k, v in raw_latest.items()}
 
 
-async def _fetch_postmortems(
-    gov_repo: GovernanceRepository,
+async def _fetch_grouped_counts(
     db: AsyncIOMotorDatabase,
-) -> list[Any]:
-    if getattr(db, "studio_postmortems", None) is None:
-        return []
-    return await gov_repo.list_postmortems(limit=500)
+    collection_name: str,
+    field_name: str,
+) -> dict[str, int]:
+    coll = getattr(db, collection_name, None)
+    if coll is None:
+        return {}
+    counts: dict[str, int] = {}
+    if hasattr(coll, "aggregate"):
+        pipeline: list[dict[str, Any]] = [
+            {"$group": {"_id": f"${field_name}", "count": {"$sum": 1}}},
+        ]
+        async for row in coll.aggregate(pipeline):
+            key = row.get("_id")
+            cnt = int(row.get("count") or 0)
+            if key and cnt > 0:
+                key_str = str(key)
+                counts[key_str] = counts.get(key_str, 0) + cnt
+        return counts
+
+    async for doc in coll.find({}):
+        key = doc.get(field_name)
+        if key:
+            key_str = str(key)
+            counts[key_str] = counts.get(key_str, 0) + 1
+    return counts
+
+
+async def _fetch_review_label_counts(
+    db: AsyncIOMotorDatabase,
+) -> dict[str, int]:
+    return await _fetch_grouped_counts(db, "opportunity_reviews", "label")
+
+
+async def _fetch_postmortem_outcome_counts(
+    db: AsyncIOMotorDatabase,
+) -> dict[str, int]:
+    return await _fetch_grouped_counts(db, "studio_postmortems", "outcome")
 
 
 @router.get("/", include_in_schema=False)
@@ -303,13 +334,12 @@ async def dashboard_bootstrap(
     db: Annotated[AsyncIOMotorDatabase, Depends(get_ui_db)],
 ) -> dict[str, Any]:
     corpus_repo = CorpusRepository(db)
-    gov_repo = GovernanceRepository(db)
 
     (
         watches,
         latest_cal,
-        reviews,
-        postmortems,
+        review_counts,
+        postmortem_counts,
         alerts_summary,
         recent_jobs,
         cluster_summaries,
@@ -318,8 +348,8 @@ async def dashboard_bootstrap(
     ) = await asyncio.gather(
         corpus_repo.list_watches(active_only=False),
         corpus_repo.get_latest_scoring_calibration(),
-        corpus_repo.list_opportunity_reviews(limit=500),
-        _fetch_postmortems(gov_repo, db),
+        _fetch_review_label_counts(db),
+        _fetch_postmortem_outcome_counts(db),
         _fetch_unack_alerts_summary(db),
         corpus_repo.list_job_runs(limit=20),
         _fetch_cluster_summaries(db),
@@ -328,7 +358,7 @@ async def dashboard_bootstrap(
     )
 
     collect_job_by_watch: dict[str, Any] = {}
-    collect_job_global: Any = None
+    global_collect_runs: list[tuple[datetime, Any]] = []
     for run in recent_jobs:
         if run.job != "collect" or run.status not in ("done", "partial"):
             continue
@@ -338,7 +368,9 @@ async def dashboard_bootstrap(
                 collect_job_by_watch.get(run.watch_slug), job_ts
             )
         else:
-            collect_job_global = _later_timestamp(collect_job_global, job_ts)
+            started_dt = _parse_timestamp_dt(run.started_at) or _parse_timestamp_dt(job_ts)
+            if started_dt is not None:
+                global_collect_runs.append((started_dt, job_ts))
 
     watch_items: list[dict[str, Any]] = []
     for watch in watches:
@@ -360,10 +392,12 @@ async def dashboard_bootstrap(
         last_collected_raw = _later_timestamp(
             last_collected_raw, collect_job_by_watch.get(watch.slug)
         )
-        if watch.active and collect_job_global is not None:
-            last_collected_raw = _later_timestamp(
-                last_collected_raw, collect_job_global
-            )
+        if watch.active and global_collect_runs:
+            created_dt = _parse_timestamp_dt(getattr(watch, "created_at", None))
+            if created_dt is not None:
+                for started_dt, job_ts in global_collect_runs:
+                    if created_dt <= started_dt:
+                        last_collected_raw = _later_timestamp(last_collected_raw, job_ts)
         last_collected_at = _format_timestamp(last_collected_raw)
         item["has_collected"] = last_collected_at is not None
         item["last_collected_at"] = last_collected_at
@@ -381,10 +415,10 @@ async def dashboard_bootstrap(
     else:
         calibration = latest_cal.model_dump(by_alias=True, mode="json")
 
-    review_approve = sum(1 for r in reviews if r.label == "approve")
-    review_reject = sum(1 for r in reviews if r.label == "reject")
-    postmortem_scale = sum(1 for p in postmortems if p.outcome == "scale")
-    postmortem_kill = sum(1 for p in postmortems if p.outcome == "kill")
+    review_approve = int(review_counts.get("approve", 0))
+    review_reject = int(review_counts.get("reject", 0))
+    postmortem_scale = int(postmortem_counts.get("scale", 0))
+    postmortem_kill = int(postmortem_counts.get("kill", 0))
     positive_count = review_approve + postmortem_scale
     negative_count = review_reject + postmortem_kill
     total_decisive = positive_count + negative_count

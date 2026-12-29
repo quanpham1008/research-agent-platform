@@ -1308,13 +1308,34 @@ def test_bootstrap_emits_has_collected_and_last_collected_at_from_cursors_and_jo
     finally:
         app.dependency_overrides.clear()
 
-    # Global collect job (watch_slug=None, status=done) marks active watches collected, not paused watches,
+    # Global collect job (watch_slug=None, status=done) marks older active watches collected, not paused watches,
     # and cursors .find() fallback merges cursor last_ok_at (ignoring last_ok_at=None)
     t_fallback_cursor = datetime(2026, 12, 29, 9, 15, tzinfo=timezone.utc)
     global_watches = [
-        WatchDoc(id="wa", slug="w-active", name="Active", markets=["vn"], active=True).model_dump(by_alias=True),
-        WatchDoc(id="wp", slug="w-paused", name="Paused", markets=["vn"], active=False).model_dump(by_alias=True),
-        WatchDoc(id="wc", slug="w-cursor-fb", name="Fallback Cursor", markets=["vn"], active=False).model_dump(by_alias=True),
+        WatchDoc(
+            id="wa",
+            slug="w-active",
+            name="Active",
+            markets=["vn"],
+            active=True,
+            created_at=t_job_global - timedelta(days=1),
+        ).model_dump(by_alias=True),
+        WatchDoc(
+            id="wp",
+            slug="w-paused",
+            name="Paused",
+            markets=["vn"],
+            active=False,
+            created_at=t_job_global - timedelta(days=1),
+        ).model_dump(by_alias=True),
+        WatchDoc(
+            id="wc",
+            slug="w-cursor-fb",
+            name="Fallback Cursor",
+            markets=["vn"],
+            active=False,
+            created_at=t_job_global - timedelta(days=1),
+        ).model_dump(by_alias=True),
     ]
     global_jobs = [
         JobRunDoc(
@@ -1357,5 +1378,397 @@ def test_bootstrap_emits_has_collected_and_last_collected_at_from_cursors_and_jo
         assert by_slug["w-paused"]["last_collected_at"] is None
         assert by_slug["w-cursor-fb"]["has_collected"] is True
         assert by_slug["w-cursor-fb"]["last_collected_at"] == t_fallback_cursor.isoformat()
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_bootstrap_global_collect_does_not_mark_newly_created_watch_collected():
+    from fastapi.testclient import TestClient
+
+    from app.api.ui import get_ui_db, get_ui_settings
+    from app.config.settings import Settings
+    from app.main import app
+    from persistence.models.corpus import JobRunDoc, WatchDoc
+
+    t_job_started = datetime(2026, 12, 27, 8, 57, tzinfo=timezone.utc)
+    t_job_finished = datetime(2026, 12, 27, 9, 0, tzinfo=timezone.utc)
+
+    class _Cursor:
+        def __init__(self, rows: list[dict[str, Any]]) -> None:
+            self._rows = list(rows)
+
+        def sort(self, *a, **kw):
+            return self
+
+        def limit(self, n):
+            self._rows = self._rows[:n]
+            return self
+
+        def __aiter__(self):
+            self._it = iter(self._rows)
+            return self
+
+        async def __anext__(self):
+            try:
+                return next(self._it)
+            except StopIteration as exc:
+                raise StopAsyncIteration from exc
+
+    class _SimpleColl:
+        def __init__(self, rows: list[dict[str, Any]]) -> None:
+            self._rows = rows
+
+        def find(self, *a, **kw):
+            return _Cursor([dict(r) for r in self._rows])
+
+        async def find_one(self, *a, **kw):
+            return dict(self._rows[0]) if self._rows else None
+
+    watches = [
+        WatchDoc(
+            id="w-old",
+            slug="old-active",
+            name="Old Active",
+            markets=["vn"],
+            active=True,
+            created_at=t_job_started - timedelta(hours=2),
+        ).model_dump(by_alias=True),
+        WatchDoc(
+            id="w-new",
+            slug="brand-new-active",
+            name="Brand New Active",
+            markets=["vn"],
+            active=True,
+            created_at=t_job_finished + timedelta(hours=1),
+        ).model_dump(by_alias=True),
+        WatchDoc(
+            id="w-mid",
+            slug="created-after-start",
+            name="Created After Start",
+            markets=["vn"],
+            active=True,
+            created_at=t_job_started + timedelta(seconds=30),
+        ).model_dump(by_alias=True),
+    ]
+    jobs = [
+        JobRunDoc(
+            id="j-global-past",
+            job="collect",
+            watch_slug=None,
+            status="done",
+            started_at=t_job_started,
+            finished_at=t_job_finished,
+        ).model_dump(by_alias=True),
+    ]
+
+    fake_db = type(
+        "DB",
+        (),
+        {
+            "watches": _SimpleColl(watches),
+            "pain_clusters": _SimpleColl([]),
+            "discovery_reports": _SimpleColl([]),
+            "cursors": _SimpleColl([]),
+            "scoring_calibrations": _SimpleColl([]),
+            "opportunity_reviews": _SimpleColl([]),
+            "studio_postmortems": _SimpleColl([]),
+            "alerts": _SimpleColl([]),
+            "job_runs": _SimpleColl(jobs),
+        },
+    )()
+
+    app.dependency_overrides[get_ui_db] = lambda: fake_db
+    app.dependency_overrides[get_ui_settings] = lambda: Settings(_env_file=None)
+    try:
+        resp = TestClient(app).get("/api/dashboard/bootstrap")
+        assert resp.status_code == 200
+        by_slug = {w["slug"]: w for w in resp.json()["watches"]}
+
+        assert by_slug["old-active"]["has_collected"] is True
+        assert by_slug["old-active"]["last_collected_at"] == t_job_finished.isoformat()
+
+        assert by_slug["brand-new-active"]["has_collected"] is False
+        assert by_slug["brand-new-active"]["last_collected_at"] is None
+
+        assert by_slug["created-after-start"]["has_collected"] is False
+        assert by_slug["created-after-start"]["last_collected_at"] is None
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_fetch_review_and_postmortem_counts_use_group_aggregation_and_fallback():
+    from fastapi.testclient import TestClient
+
+    from app.api.ui import (
+        _fetch_postmortem_outcome_counts,
+        _fetch_review_label_counts,
+        get_ui_db,
+        get_ui_settings,
+    )
+    from app.config.settings import Settings
+    from app.main import app
+
+    captured: dict[str, list[dict[str, Any]]] = {}
+
+    class _Cursor:
+        def __init__(self, rows: list[dict[str, Any]]) -> None:
+            self._rows = list(rows)
+
+        def sort(self, *a, **kw):
+            return self
+
+        def limit(self, n):
+            self._rows = self._rows[:n]
+            return self
+
+        def __aiter__(self):
+            self._it = iter(self._rows)
+            return self
+
+        async def __anext__(self):
+            try:
+                return next(self._it)
+            except StopIteration as exc:
+                raise StopAsyncIteration from exc
+
+    class _AggColl:
+        def __init__(self, name: str, rows: list[dict[str, Any]]) -> None:
+            self._name = name
+            self._rows = rows
+
+        def aggregate(self, pipeline: list[dict[str, Any]]):
+            captured[self._name] = pipeline
+            return _Cursor(self._rows)
+
+        def find(self, *a, **kw):
+            raise AssertionError(f"{self._name} must use aggregate(), not find()")
+
+    class _FindOnlyColl:
+        def __init__(self, rows: list[dict[str, Any]]) -> None:
+            self._rows = rows
+
+        def find(self, *a, **kw):
+            return _Cursor(self._rows)
+
+        async def find_one(self, *a, **kw):
+            return None
+
+    agg_db = type(
+        "DB",
+        (),
+        {
+            "opportunity_reviews": _AggColl(
+                "opportunity_reviews",
+                [
+                    {"_id": "approve", "count": 5},
+                    {"_id": "reject", "count": 3},
+                    {"_id": "watch", "count": 2},
+                ],
+            ),
+            "studio_postmortems": _AggColl(
+                "studio_postmortems",
+                [
+                    {"_id": "scale", "count": 2},
+                    {"_id": "kill", "count": 1},
+                    {"_id": "pivot", "count": 4},
+                ],
+            ),
+        },
+    )()
+
+    rev_counts = await _fetch_review_label_counts(agg_db)  # type: ignore[arg-type]
+    pm_counts = await _fetch_postmortem_outcome_counts(agg_db)  # type: ignore[arg-type]
+
+    assert captured["opportunity_reviews"] == [
+        {"$group": {"_id": "$label", "count": {"$sum": 1}}}
+    ]
+    assert captured["studio_postmortems"] == [
+        {"$group": {"_id": "$outcome", "count": {"$sum": 1}}}
+    ]
+    assert rev_counts == {"approve": 5, "reject": 3, "watch": 2}
+    assert pm_counts == {"scale": 2, "kill": 1, "pivot": 4}
+
+    # Verify bootstrap wires those aggregated counts into calibration_readiness without calling find()
+    full_agg_db = type(
+        "DB",
+        (),
+        {
+            "watches": _FindOnlyColl([]),
+            "pain_clusters": _FindOnlyColl([]),
+            "discovery_reports": _FindOnlyColl([]),
+            "cursors": _FindOnlyColl([]),
+            "scoring_calibrations": _FindOnlyColl([]),
+            "opportunity_reviews": agg_db.opportunity_reviews,
+            "studio_postmortems": agg_db.studio_postmortems,
+            "alerts": _FindOnlyColl([]),
+            "job_runs": _FindOnlyColl([]),
+        },
+    )()
+    app.dependency_overrides[get_ui_db] = lambda: full_agg_db
+    app.dependency_overrides[get_ui_settings] = lambda: Settings(_env_file=None)
+    try:
+        resp = TestClient(app).get("/api/dashboard/bootstrap")
+        assert resp.status_code == 200
+        cr = resp.json()["calibration_readiness"]
+        assert cr == {
+            "review_approve": 5,
+            "review_reject": 3,
+            "postmortem_scale": 2,
+            "postmortem_kill": 1,
+            "positive_count": 7,
+            "negative_count": 4,
+            "total_decisive": 11,
+            "min_required": 6,
+            "ready": True,
+        }
+    finally:
+        app.dependency_overrides.clear()
+
+    # Fallback when collections lack aggregate() or are absent
+    fb_db = type(
+        "DB",
+        (),
+        {
+            "opportunity_reviews": _FindOnlyColl(
+                [{"label": "approve"}, {"label": "approve"}, {"label": "reject"}]
+            ),
+            "studio_postmortems": _FindOnlyColl(
+                [{"outcome": "scale"}, {"outcome": "kill"}]
+            ),
+        },
+    )()
+    assert await _fetch_review_label_counts(fb_db) == {"approve": 2, "reject": 1}  # type: ignore[arg-type]
+    assert await _fetch_postmortem_outcome_counts(fb_db) == {"scale": 1, "kill": 1}  # type: ignore[arg-type]
+    assert await _fetch_postmortem_outcome_counts(type("EmptyDB", (), {})()) == {}  # type: ignore[arg-type]
+
+
+def test_gzip_compression_on_large_report_and_immutable_cache_on_versioned_static():
+    from fastapi.testclient import TestClient
+
+    from app.api.watches import get_corpus_repo
+    from app.guides import render_untrusted_html
+    from app.main import app
+
+    big_markdown = "# Big Discovery Report\n\n" + (
+        "- Recurring pain point paragraph with concrete user quotes and score details.\n" * 80
+    )
+
+    class _Reports:
+        async def find_one(self, *args, **kwargs):
+            return {
+                "generated_at": datetime(2026, 12, 29, 8, 0, tzinfo=timezone.utc),
+                "extraction_mode": "deterministic",
+                "total_items": 42,
+                "pain_signal_count": 12,
+                "opportunity_count": 3,
+                "markdown": big_markdown,
+            }
+
+    class _Repo:
+        db = type("DB", (), {"discovery_reports": _Reports()})()
+
+        async def get_watch_by_slug(self, slug):
+            return {"slug": slug}
+
+    assert hasattr(render_untrusted_html, "cache_clear")
+    render_untrusted_html.cache_clear()
+
+    app.dependency_overrides[get_corpus_repo] = lambda: _Repo()
+    try:
+        client = TestClient(app)
+
+        r1 = client.get("/api/watches/demo/report", headers={"Accept-Encoding": "gzip"})
+        assert r1.status_code == 200
+        assert r1.headers.get("content-encoding") == "gzip"
+        assert "immutable" not in r1.headers.get("cache-control", "")
+        assert "<h1>Big Discovery Report</h1>" in r1.json()["html"]
+        info1 = render_untrusted_html.cache_info()
+        assert info1.misses == 1
+        assert info1.hits == 0
+
+        r2 = client.get("/api/watches/demo/report?v=ignored", headers={"Accept-Encoding": "gzip"})
+        assert r2.status_code == 200
+        assert "immutable" not in r2.headers.get("cache-control", "")
+        info2 = render_untrusted_html.cache_info()
+        assert info2.hits == 1
+
+        # Versioned static file gets immutable Cache-Control
+        s_ver = client.get("/static/dashboard/main.js?v=test")
+        assert s_ver.status_code == 200
+        assert s_ver.headers.get("cache-control") == "public, max-age=31536000, immutable"
+
+        # Unversioned static file & 404 static file do NOT get immutable Cache-Control
+        s_unver = client.get("/static/dashboard/main.js")
+        assert s_unver.status_code == 200
+        assert "immutable" not in s_unver.headers.get("cache-control", "")
+
+        s_missing = client.get("/static/dashboard/does-not-exist-xyz.js?v=test")
+        assert s_missing.status_code == 404
+        assert "immutable" not in s_missing.headers.get("cache-control", "")
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_get_quota_attaches_connector_limit_and_unit_from_registry():
+    from fastapi.testclient import TestClient
+
+    from app.api.jobs import get_jobs_repo, get_jobs_settings
+    from app.config.settings import Settings
+    from app.main import app
+    from persistence.models.corpus import QuotaUsageDoc
+
+    class _PresetQuotaDoc(QuotaUsageDoc):
+        limit: int | None = None
+        unit: str | None = None
+
+    docs = [
+        QuotaUsageDoc(id="q1", connector="x_api", period="2026-12", units_used=120, calls=4),
+        QuotaUsageDoc(id="q2", connector="apify", period="2026-12", units_used=5, calls=5),
+        QuotaUsageDoc(id="q3", connector="app_store", period="2026-12-29", units_used=10, calls=10),
+        QuotaUsageDoc(id="q4", connector="unregistered_src", period="2026-12", units_used=3, calls=1),
+        _PresetQuotaDoc(
+            id="q5",
+            connector="x_api",
+            period="2026-11",
+            units_used=50,
+            calls=2,
+            limit=999,
+            unit="custom_unit",
+        ),
+    ]
+
+    class _Repo:
+        async def list_quota_usage(self, periods):
+            return docs
+
+    settings = Settings(
+        _env_file=None,
+        X_BEARER_TOKEN="x-test-token",
+        APIFY_TOKEN="apify-test-token",
+        APIFY_ACTORS="actor/one",
+        MAX_TOS_RISK="high",
+        MONTHLY_BUDGET_USD=10.0,
+    )
+    app.dependency_overrides[get_jobs_repo] = lambda: _Repo()
+    app.dependency_overrides[get_jobs_settings] = lambda: settings
+    try:
+        resp = TestClient(app).get("/api/quota")
+        assert resp.status_code == 200
+        by_id = {row["_id"]: row for row in resp.json()}
+
+        assert by_id["q1"]["limit"] == 1600
+        assert by_id["q1"]["unit"] == "post_read"
+
+        assert by_id["q2"]["limit"] == 50
+        assert by_id["q2"]["unit"] == "actor_run"
+
+        assert by_id["q3"]["limit"] is None
+        assert by_id["q3"]["unit"] == "request"
+
+        assert "limit" not in by_id["q4"]
+        assert "unit" not in by_id["q4"]
+
+        assert by_id["q5"]["limit"] == 999
+        assert by_id["q5"]["unit"] == "custom_unit"
     finally:
         app.dependency_overrides.clear()

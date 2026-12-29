@@ -17,6 +17,7 @@ from app.config.settings import Settings, get_settings
 from collection.alerts import evaluate_and_dispatch_alerts
 from collection.collect import run_collect
 from collection.quota import period_key
+from connectors.registry import build_default_registry
 from persistence.corpus_repository import CorpusRepository
 from persistence.models.documents import utcnow
 from persistence.mongo import get_db
@@ -154,11 +155,23 @@ async def list_jobs(
 @router.get("/quota")
 async def get_quota(
     repo: Annotated[CorpusRepository, Depends(get_jobs_repo)],
+    settings: Annotated[Settings, Depends(get_jobs_settings)],
 ) -> list[dict]:
     now = utcnow()
     periods = [p for p in (period_key("day", now), period_key("month", now)) if p]
     docs = await repo.list_quota_usage(periods)
-    return [d.model_dump(by_alias=True, mode="json") for d in docs]
+    registry = build_default_registry(settings)
+    items: list[dict[str, Any]] = []
+    for d in docs:
+        row = d.model_dump(by_alias=True, mode="json")
+        conn = registry.get(d.connector)
+        if conn is not None:
+            if row.get("limit") is None:
+                row["limit"] = conn.quota.limit
+            if row.get("unit") is None:
+                row["unit"] = conn.quota.unit
+        items.append(row)
+    return items
 
 
 async def _run_analyze_job(
