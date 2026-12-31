@@ -1,0 +1,111 @@
+{
+  "watch_slug": "tarot-numerology-healing",
+  "cluster_slug": "emerging-cluster-2",
+  "market": "vn",
+  "recommended_channels": [
+    "tiktok_vn",
+    "threads_vn",
+    "yt_shorts"
+  ],
+  "axes": {
+    "identity_mirror": [
+      {
+        "quote": "Curious how an app can reveal your numerology? Explore Mystico 11’s free-to-begin tarot, astrology and numerology readings.\nhttps://mystico.app",
+        "source_url": "https://www.youtube.com/watch?v=NmrZ8_WUw4s&lc=Ugw8OhqfvtB7SSTGKo54AaABAg",
+        "platform": "youtube",
+        "hook_0_3s_seed": "POV: \"Curious how an app can reveal your numerology? Explore Mystico 11’s free-to-begin tarot, astrology and numerology rea...\"",
+        "suggested_cta_behavior": "share"
+      },
+      {
+        "quote": "I have tried other apps that are similar and i prefer this this one. The readers are accurate and insightful. They give lots of information and details for readings. I love all the features. Especially the daily tarot card ✨",
+        "source_url": "https://itunes.apple.com/us/review?id=1525231239&type=Purple%20Software",
+        "platform": "app_store",
+        "hook_0_3s_seed": "POV: \"I have tried other apps that are similar and i prefer this this one. The readers are accurate and insightful. They gi...\"",
+        "suggested_cta_behavior": "share"
+      },
+      {
+        "quote": "I enjoyed the different aspects of the app and the UI is very pleasing. I love the inclusion of tarot since it goes hand in hand with astrology",
+        "source_url": "https://itunes.apple.com/us/review?id=6747382608&type=Purple%20Software",
+        "platform": "app_store",
+        "hook_0_3s_seed": "POV: \"I enjoyed the different aspects of the app and the UI is very pleasing. I love the inclusion of tarot since it goes h...\"",
+        "suggested_cta_behavior": "share"
+      }
+    ],
+    "acute_pain_relief": [],
+    "utility_shortcut": [
+      {
+        "quote": "Thanks universe thanks universe ❤❤❤❤❤❤❤❤❤❤❤❤🎉🎉🎉🎉🎉🎉🎉🎉😊😊😊😊😊😊😊😊😊😊❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤",
+        "source_url": "https://www.youtube.com/watch?v=XWa91scXcnw&lc=UgyPt5T15xeUtBOALlJ4AaABAg",
+        "platform": "youtube",
+        "hook_0_3s_seed": "Stop overpaying — \"Thanks universe thanks universe ❤❤❤❤❤❤❤❤❤❤❤❤🎉🎉🎉🎉🎉🎉🎉🎉😊😊😊😊😊😊😊😊😊😊❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤❤\"",
+        "suggested_cta_behavior": "try_free_tool"
+      },
+      {
+        "quote": "444 divine remove obstacles divine remove thirD party thank you universe thank you universe ❤️❤️🙏",
+        "source_url": "https://www.youtube.com/watch?v=XWa91scXcnw&lc=Ugz2iQ_oADh8sb6cKNp4AaABAg",
+        "platform": "youtube",
+        "hook_0_3s_seed": "Stop overpaying — \"444 divine remove obstacles divine remove thirD party thank you universe thank you universe ❤️❤️🙏\"",
+        "suggested_cta_behavior": "try_free_tool"
+      },
+      {
+        "quote": "Cảm ơn vũ trụ",
+        "source_url": "https://www.youtube.com/watch?v=d9zOVbqMwyQ&lc=UgxXDijTC1dwZv2SIjl4AaABAg",
+        "platform": "youtube",
+        "hook_0_3s_seed": "Stop overpaying — \"Cảm ơn vũ trụ\"",
+        "suggested_cta_behavior": "try_free_tool"
+      },
+      {
+        "quote": "CHÚC BẢO CHÂU VAN SỰ BÌNH AN VA HẠNH PHÚC 💞🌷💜💏🏡💜🌷💞👍🏻👍🏻CHẢI BÀI TUYỆT VỜI 👍🏻👍🏻",
+        "source_url": "https://www.youtube.com/watch?v=d9zOVbqMwyQ&lc=UgzZByilfWpKSqsXJt14AaABAg",
+        "platform": "youtube",
+        "hook_0_3s_seed": "Stop overpaying — \"CHÚC BẢO CHÂU VAN SỰ BÌNH AN VA HẠNH PHÚC 💞🌷💜💏🏡💜🌷💞👍🏻👍🏻CHẢI BÀI TUYỆT VỜI 👍🏻👍🏻\"",
+        "suggested_cta_behavior": "try_free_tool"
+      },
+      {
+        "quote": "Xin thành tâm đón nhận thông điệp phước lành  từ Vũ Trụ , biết ơn biết ơn biết ơn \nCảm ơn Bảo Châu đã luận giải thông điệp trải bài này , nói thật mình không biết dùng từ nào để tả được nội dung của trải bài ,thật dạt dào nỗi cảm xúc và tủi",
+        "source_url": "https://www.youtube.com/watch?v=d9zOVbqMwyQ&lc=UgyHX0fcnr4Pziwx1Sl4AaABAg",
+        "platform": "youtube",
+        "hook_0_3s_seed": "Stop overpaying — \"Xin thành tâm đón nhận thông điệp phước lành từ Vũ Trụ , biết ơn biết ơn biết ơn Cảm ơn Bảo Châu đã luận giải thông đ...\"",
+        "suggested_cta_behavior": "try_free_tool"
+      }
+    ],
+    "social_bond": [
+      {
+        "quote": "888 divine abbondant received plz Allah remove all obstacles plz Allah our union successful thank you universe thank you universe thank you y❤❤❤",
+        "source_url": "https://www.youtube.com/watch?v=XWa91scXcnw&lc=UgxS0cvY5wtQlPSTaVh4AaABAg",
+        "platform": "youtube",
+        "hook_0_3s_seed": "Send this to someone who needs: \"888 divine abbondant received plz Allah remove all obstacles plz Allah our union successful thank you universe thank...\"",
+        "suggested_cta_behavior": "tag_friend"
+      },
+      {
+        "quote": ".xin Chào ngày mới. ( buổi sáng. Có một trải bài thật tuyệt vời  ). Xin cảm ơn và chúc gia đình bạn tràn đầy niềm vui trong cuộc sống. Bạn nhé.",
+        "source_url": "https://www.youtube.com/watch?v=d9zOVbqMwyQ&lc=Ugyf3zSXfPV3BApqa7l4AaABAg",
+        "platform": "youtube",
+        "hook_0_3s_seed": "Send this to someone who needs: \".xin Chào ngày mới. ( buổi sáng. Có một trải bài thật tuyệt vời ). Xin cảm ơn và chúc gia đình bạn tràn đầy niềm vui...\"",
+        "suggested_cta_behavior": "tag_friend"
+      },
+      {
+        "quote": "I claim our happy married life and permanent togetherness ❤\nThank You Universe",
+        "source_url": "https://www.youtube.com/watch?v=man4Pi6fD60&lc=Ugx65f8nLqEfN-YDvml4AaABAg",
+        "platform": "youtube",
+        "hook_0_3s_seed": "Send this to someone who needs: \"I claim our happy married life and permanent togetherness ❤ Thank You Universe\"",
+        "suggested_cta_behavior": "tag_friend"
+      },
+      {
+        "quote": "Nam mô a Di Đà Phật 🎉🎉🎉 cảm tạ Lời chia sẻ kênh bạn rất nhiều ạ 🙏🙏🙏",
+        "source_url": "https://www.youtube.com/watch?v=0vGLZGECI6k&lc=UgzUy4tPs6TdS8xIIRp4AaABAg",
+        "platform": "youtube",
+        "hook_0_3s_seed": "Send this to someone who needs: \"Nam mô a Di Đà Phật 🎉🎉🎉 cảm tạ Lời chia sẻ kênh bạn rất nhiều ạ 🙏🙏🙏\"",
+        "suggested_cta_behavior": "tag_friend"
+      },
+      {
+        "quote": "Been following CHANI for nearly a decade?! Anyways, she is simply the best, I love this app, it is so clear, user-friendly, and the content — CHEFS KISS! The depth, the humor, the humanness, the inspiration. Thank you thank you.",
+        "source_url": "https://itunes.apple.com/us/review?id=1532791252&type=Purple%20Software",
+        "platform": "app_store",
+        "hook_0_3s_seed": "Send this to someone who needs: \"Been following CHANI for nearly a decade?! Anyways, she is simply the best, I love this app, it is so clear, user-fri...\"",
+        "suggested_cta_behavior": "tag_friend"
+      }
+    ]
+  },
+  "competitor_weaknesses": []
+}

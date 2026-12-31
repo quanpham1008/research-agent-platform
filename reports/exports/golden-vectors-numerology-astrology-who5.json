@@ -1,0 +1,739 @@
+{
+  "version": "2026-12-21",
+  "numerology_golden_vectors": [
+    {
+      "modern_pythagorean_11_22_33": {
+        "input": {
+          "full_name": "Đặng Thị Mỹ Duyên",
+          "normalized_name": "DANG THI MY DUYEN",
+          "birth_date": "1998-07-17",
+          "school": "vn_pythagorean"
+        },
+        "life_path_component": {
+          "value": 6,
+          "steps": [
+            24,
+            6
+          ]
+        },
+        "life_path_flat_sum": {
+          "value": 6,
+          "steps": [
+            42,
+            6
+          ]
+        },
+        "expression_destiny": {
+          "value": 8,
+          "steps": [
+            71,
+            8
+          ]
+        },
+        "soul_urge": {
+          "value": 7,
+          "steps": [
+            25,
+            7
+          ]
+        },
+        "personality": {
+          "value": 1,
+          "steps": [
+            46,
+            10,
+            1
+          ]
+        },
+        "birthday": 8,
+        "birth_chart_grid": {
+          "1": 2,
+          "2": 0,
+          "3": 0,
+          "4": 0,
+          "5": 0,
+          "6": 0,
+          "7": 2,
+          "8": 1,
+          "9": 2
+        },
+        "y_classifications": [
+          {
+            "word": "MY",
+            "role": "vowel"
+          },
+          {
+            "word": "DUYEN",
+            "role": "consonant"
+          }
+        ]
+      },
+      "david_phillips_11_22_only": {
+        "input": {
+          "full_name": "Đặng Thị Mỹ Duyên",
+          "normalized_name": "DANG THI MY DUYEN",
+          "birth_date": "1998-07-17",
+          "school": "david_phillips"
+        },
+        "life_path_component": {
+          "value": 6,
+          "steps": [
+            24,
+            6
+          ]
+        },
+        "life_path_flat_sum": {
+          "value": 6,
+          "steps": [
+            42,
+            6
+          ]
+        },
+        "expression_destiny": {
+          "value": 8,
+          "steps": [
+            71,
+            8
+          ]
+        },
+        "soul_urge": {
+          "value": 7,
+          "steps": [
+            25,
+            7
+          ]
+        },
+        "personality": {
+          "value": 1,
+          "steps": [
+            46,
+            10,
+            1
+          ]
+        },
+        "birthday": 8,
+        "birth_chart_grid": {
+          "1": 2,
+          "2": 0,
+          "3": 0,
+          "4": 0,
+          "5": 0,
+          "6": 0,
+          "7": 2,
+          "8": 1,
+          "9": 2
+        },
+        "y_classifications": [
+          {
+            "word": "MY",
+            "role": "vowel"
+          },
+          {
+            "word": "DUYEN",
+            "role": "consonant"
+          }
+        ]
+      }
+    },
+    {
+      "modern_pythagorean_11_22_33": {
+        "input": {
+          "full_name": "Trần Khánh Vy",
+          "normalized_name": "TRAN KHANH VY",
+          "birth_date": "2000-11-29",
+          "school": "vn_pythagorean"
+        },
+        "life_path_component": {
+          "value": 6,
+          "steps": [
+            24,
+            6
+          ]
+        },
+        "life_path_flat_sum": {
+          "value": 6,
+          "steps": [
+            15,
+            6
+          ]
+        },
+        "expression_destiny": {
+          "value": 7,
+          "steps": [
+            52,
+            7
+          ]
+        },
+        "soul_urge": {
+          "value": 9,
+          "steps": [
+            9
+          ]
+        },
+        "personality": {
+          "value": 7,
+          "steps": [
+            43,
+            7
+          ]
+        },
+        "birthday": 11,
+        "birth_chart_grid": {
+          "1": 2,
+          "2": 2,
+          "3": 0,
+          "4": 0,
+          "5": 0,
+          "6": 0,
+          "7": 0,
+          "8": 0,
+          "9": 1
+        },
+        "y_classifications": [
+          {
+            "word": "VY",
+            "role": "vowel"
+          }
+        ]
+      },
+      "david_phillips_11_22_only": {
+        "input": {
+          "full_name": "Trần Khánh Vy",
+          "normalized_name": "TRAN KHANH VY",
+          "birth_date": "2000-11-29",
+          "school": "david_phillips"
+        },
+        "life_path_component": {
+          "value": 6,
+          "steps": [
+            24,
+            6
+          ]
+        },
+        "life_path_flat_sum": {
+          "value": 6,
+          "steps": [
+            15,
+            6
+          ]
+        },
+        "expression_destiny": {
+          "value": 7,
+          "steps": [
+            52,
+            7
+          ]
+        },
+        "soul_urge": {
+          "value": 9,
+          "steps": [
+            9
+          ]
+        },
+        "personality": {
+          "value": 7,
+          "steps": [
+            43,
+            7
+          ]
+        },
+        "birthday": 11,
+        "birth_chart_grid": {
+          "1": 2,
+          "2": 2,
+          "3": 0,
+          "4": 0,
+          "5": 0,
+          "6": 0,
+          "7": 0,
+          "8": 0,
+          "9": 1
+        },
+        "y_classifications": [
+          {
+            "word": "VY",
+            "role": "vowel"
+          }
+        ]
+      }
+    },
+    {
+      "modern_pythagorean_11_22_33": {
+        "input": {
+          "full_name": "Nguyễn Hoàng Yến",
+          "normalized_name": "NGUYEN HOANG YEN",
+          "birth_date": "1995-03-22",
+          "school": "vn_pythagorean"
+        },
+        "life_path_component": {
+          "value": 4,
+          "steps": [
+            31,
+            4
+          ]
+        },
+        "life_path_flat_sum": {
+          "value": 4,
+          "steps": [
+            31,
+            4
+          ]
+        },
+        "expression_destiny": {
+          "value": 4,
+          "steps": [
+            76,
+            13,
+            4
+          ]
+        },
+        "soul_urge": {
+          "value": 2,
+          "steps": [
+            20,
+            2
+          ]
+        },
+        "personality": {
+          "value": 11,
+          "steps": [
+            56,
+            11
+          ]
+        },
+        "birthday": 22,
+        "birth_chart_grid": {
+          "1": 1,
+          "2": 2,
+          "3": 1,
+          "4": 0,
+          "5": 1,
+          "6": 0,
+          "7": 0,
+          "8": 0,
+          "9": 2
+        },
+        "y_classifications": [
+          {
+            "word": "NGUYEN",
+            "role": "consonant"
+          },
+          {
+            "word": "YEN",
+            "role": "consonant"
+          }
+        ]
+      },
+      "david_phillips_11_22_only": {
+        "input": {
+          "full_name": "Nguyễn Hoàng Yến",
+          "normalized_name": "NGUYEN HOANG YEN",
+          "birth_date": "1995-03-22",
+          "school": "david_phillips"
+        },
+        "life_path_component": {
+          "value": 4,
+          "steps": [
+            31,
+            4
+          ]
+        },
+        "life_path_flat_sum": {
+          "value": 4,
+          "steps": [
+            31,
+            4
+          ]
+        },
+        "expression_destiny": {
+          "value": 4,
+          "steps": [
+            76,
+            13,
+            4
+          ]
+        },
+        "soul_urge": {
+          "value": 2,
+          "steps": [
+            20,
+            2
+          ]
+        },
+        "personality": {
+          "value": 11,
+          "steps": [
+            56,
+            11
+          ]
+        },
+        "birthday": 22,
+        "birth_chart_grid": {
+          "1": 1,
+          "2": 2,
+          "3": 1,
+          "4": 0,
+          "5": 1,
+          "6": 0,
+          "7": 0,
+          "8": 0,
+          "9": 2
+        },
+        "y_classifications": [
+          {
+            "word": "NGUYEN",
+            "role": "consonant"
+          },
+          {
+            "word": "YEN",
+            "role": "consonant"
+          }
+        ]
+      }
+    },
+    {
+      "modern_pythagorean_11_22_33": {
+        "input": {
+          "full_name": "Lý Gia Kỳ",
+          "normalized_name": "LY GIA KY",
+          "birth_date": "1997-09-09",
+          "school": "vn_pythagorean"
+        },
+        "life_path_component": {
+          "value": 8,
+          "steps": [
+            26,
+            8
+          ]
+        },
+        "life_path_flat_sum": {
+          "value": 8,
+          "steps": [
+            44,
+            8
+          ]
+        },
+        "expression_destiny": {
+          "value": 9,
+          "steps": [
+            36,
+            9
+          ]
+        },
+        "soul_urge": {
+          "value": 6,
+          "steps": [
+            24,
+            6
+          ]
+        },
+        "personality": {
+          "value": 3,
+          "steps": [
+            12,
+            3
+          ]
+        },
+        "birthday": 9,
+        "birth_chart_grid": {
+          "1": 1,
+          "2": 0,
+          "3": 0,
+          "4": 0,
+          "5": 0,
+          "6": 0,
+          "7": 1,
+          "8": 0,
+          "9": 4
+        },
+        "y_classifications": [
+          {
+            "word": "LY",
+            "role": "vowel"
+          },
+          {
+            "word": "KY",
+            "role": "vowel"
+          }
+        ]
+      },
+      "david_phillips_11_22_only": {
+        "input": {
+          "full_name": "Lý Gia Kỳ",
+          "normalized_name": "LY GIA KY",
+          "birth_date": "1997-09-09",
+          "school": "david_phillips"
+        },
+        "life_path_component": {
+          "value": 8,
+          "steps": [
+            26,
+            8
+          ]
+        },
+        "life_path_flat_sum": {
+          "value": 8,
+          "steps": [
+            44,
+            8
+          ]
+        },
+        "expression_destiny": {
+          "value": 9,
+          "steps": [
+            36,
+            9
+          ]
+        },
+        "soul_urge": {
+          "value": 6,
+          "steps": [
+            24,
+            6
+          ]
+        },
+        "personality": {
+          "value": 3,
+          "steps": [
+            12,
+            3
+          ]
+        },
+        "birthday": 9,
+        "birth_chart_grid": {
+          "1": 1,
+          "2": 0,
+          "3": 0,
+          "4": 0,
+          "5": 0,
+          "6": 0,
+          "7": 1,
+          "8": 0,
+          "9": 4
+        },
+        "y_classifications": [
+          {
+            "word": "LY",
+            "role": "vowel"
+          },
+          {
+            "word": "KY",
+            "role": "vowel"
+          }
+        ]
+      }
+    },
+    {
+      "modern_pythagorean_11_22_33": {
+        "input": {
+          "full_name": "Phạm Minh Đức",
+          "normalized_name": "PHAM MINH DUC",
+          "birth_date": "1992-06-24",
+          "school": "vn_pythagorean"
+        },
+        "life_path_component": {
+          "value": 6,
+          "steps": [
+            15,
+            6
+          ]
+        },
+        "life_path_flat_sum": {
+          "value": 33,
+          "steps": [
+            33
+          ]
+        },
+        "expression_destiny": {
+          "value": 11,
+          "steps": [
+            56,
+            11
+          ]
+        },
+        "soul_urge": {
+          "value": 4,
+          "steps": [
+            13,
+            4
+          ]
+        },
+        "personality": {
+          "value": 7,
+          "steps": [
+            43,
+            7
+          ]
+        },
+        "birthday": 6,
+        "birth_chart_grid": {
+          "1": 1,
+          "2": 2,
+          "3": 0,
+          "4": 1,
+          "5": 0,
+          "6": 1,
+          "7": 0,
+          "8": 0,
+          "9": 2
+        },
+        "y_classifications": []
+      },
+      "david_phillips_11_22_only": {
+        "input": {
+          "full_name": "Phạm Minh Đức",
+          "normalized_name": "PHAM MINH DUC",
+          "birth_date": "1992-06-24",
+          "school": "david_phillips"
+        },
+        "life_path_component": {
+          "value": 6,
+          "steps": [
+            15,
+            6
+          ]
+        },
+        "life_path_flat_sum": {
+          "value": 6,
+          "steps": [
+            33,
+            6
+          ]
+        },
+        "expression_destiny": {
+          "value": 11,
+          "steps": [
+            56,
+            11
+          ]
+        },
+        "soul_urge": {
+          "value": 4,
+          "steps": [
+            13,
+            4
+          ]
+        },
+        "personality": {
+          "value": 7,
+          "steps": [
+            43,
+            7
+          ]
+        },
+        "birthday": 6,
+        "birth_chart_grid": {
+          "1": 1,
+          "2": 2,
+          "3": 0,
+          "4": 1,
+          "5": 0,
+          "6": 1,
+          "7": 0,
+          "8": 0,
+          "9": 2
+        },
+        "y_classifications": []
+      }
+    }
+  ],
+  "who5_reference": {
+    "source": "World Health Organization (WHO-5 Well-Being Index, Public Domain)",
+    "scale_per_item": "0 (Không lúc nào) .. 5 (Mọi lúc)",
+    "items_vi": [
+      "Tôi cảm thấy vui vẻ và phấn chấn",
+      "Tôi cảm thấy bình tĩnh và thư thái",
+      "Tôi cảm thấy năng động và tràn đầy sức sống",
+      "Tôi thức dậy với cảm giác tỉnh táo và được nghỉ ngơi đầy đủ",
+      "Cuộc sống hằng ngày của tôi có nhiều điều khiến tôi hứng thú"
+    ],
+    "scoring": "raw_score = sum(5 items) [0..25]; pct_score = raw_score * 4 [0..100]; raw_score < 13 (pct < 52%) suggests low well-being -> gentle tone & professional support suggestion.",
+    "golden_cases": [
+      {
+        "answers": [
+          4,
+          4,
+          3,
+          4,
+          4
+        ],
+        "raw": 19,
+        "pct": 76,
+        "flag_low_wellbeing": false
+      },
+      {
+        "answers": [
+          2,
+          2,
+          2,
+          3,
+          3
+        ],
+        "raw": 12,
+        "pct": 48,
+        "flag_low_wellbeing": true
+      },
+      {
+        "answers": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "raw": 0,
+        "pct": 0,
+        "flag_low_wellbeing": true
+      }
+    ]
+  },
+  "vietnam_iana_timezone_vectors": [
+    {
+      "local_iso": "1970-05-01T12:00:00",
+      "tz": "Asia/Ho_Chi_Minh",
+      "utc_offset_hours": 8
+    },
+    {
+      "local_iso": "1975-06-12T12:00:00",
+      "tz": "Asia/Ho_Chi_Minh",
+      "utc_offset_hours": 8
+    },
+    {
+      "local_iso": "1975-06-14T12:00:00",
+      "tz": "Asia/Ho_Chi_Minh",
+      "utc_offset_hours": 7
+    },
+    {
+      "local_iso": "1998-07-17T08:30:00",
+      "tz": "Asia/Ho_Chi_Minh",
+      "utc_offset_hours": 7
+    }
+  ],
+  "vietnam_crisis_hotlines": [
+    {
+      "name": "Đường dây nóng Ngày Mai (Sơ cứu & hỗ trợ tâm lý trầm cảm/khủng hoảng)",
+      "phone": "096 306 1414",
+      "hours": "Chiều/tối T4, T6, T7, CN",
+      "free": true
+    },
+    {
+      "name": "Tổng đài Quốc gia Bảo vệ Trẻ em & Thanh thiếu niên",
+      "phone": "111",
+      "hours": "24/7",
+      "free": true
+    },
+    {
+      "name": "Viện Sức khỏe Tâm thần Quốc gia (Bệnh viện Bạch Mai - Hà Nội)",
+      "phone": "(024) 3576 5344",
+      "hours": "Giờ hành chính / cấp cứu BV",
+      "free": false
+    },
+    {
+      "name": "Cấp cứu Y tế Khẩn cấp",
+      "phone": "115",
+      "hours": "24/7",
+      "free": true
+    }
+  ],
+  "tarot_cc0_source": "reports/exports/tarot_interpretations_cc0.json (78 cards, dariusk/corpora CC0 1.0)"
+}
